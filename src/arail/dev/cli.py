@@ -73,7 +73,7 @@ def _slug(goal: str) -> str:
 def _confirm(spec, yes: bool) -> bool:
     print(f"task {spec.id} on {spec.repo} at {spec.base[:12]}\n  goal: {spec.goal[:300]}")
     for a in spec.acceptance:
-        print(f"  accept {a.id}: {' '.join(a.argv)}")
+        print(f"  accept {a.id}: {' '.join(a.argv)}" + ("  [protection: owner-declared]" if a.id in spec.owner_declared else ""))
     print(f"  caps: {spec.limits['iterations']} iterations, {spec.limits['turns']} turns, {spec.limits['wall_s']} s; frontier: none; "
           "the agent never pushes or merges")
     if yes or not sys.stdin.isatty():
@@ -90,6 +90,8 @@ def _run_spec(raw: dict, args, allow) -> int:
     except PolicyError as exc:
         _err(f"refused ({exc.code}): {exc}")
         return runner.EXIT_FAIL
+    for w in spec.warnings:
+        _err(f"warning: {w}")
     if set(spec.tags) & {"planning", "architecture"}:
         _err("not run: tag planning/architecture needs a frontier plan step (T3); S1 has no frontier slot")
         return runner.EXIT_NOT_RUN
@@ -111,6 +113,9 @@ def _run_spec(raw: dict, args, allow) -> int:
         return runner.EXIT_INTERRUPTED
     o = res.outcome
     print(f"\nverdict: {o.verdict}\nwhy: {res.reason}")
+    if o.verdict == "PASS" and spec.owner_declared:
+        print("protection: owner-declared (" + ", ".join(f"acceptance[{i}]" for i, a in enumerate(spec.acceptance) if a.id in spec.owner_declared)
+              + "): this PASS rests on your own protected: list for those commands")
     if res.record_path:
         print(f"record: {res.record_path}\nbranch: {res.record['pinned']['repo']['branch']} (kept; not pushed, not merged)\n"
               f"next: arailctl dev report {spec.id}")

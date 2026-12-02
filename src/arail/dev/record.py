@@ -87,6 +87,8 @@ def build_pinned(job: Any, out: loop.Outcome, summ: Optional[dict]) -> dict:
                                "verifier": (ver.get("output_digests") or {}).get(a.id)},
             "tests": {"baseline": b.tests if b else {}, "loop": f.tests if f else {}, "verifier": (ver.get("tests") or {}).get(a.id) or {}},
         })
+        if a.id in spec.owner_declared:
+            acceptance[-1]["protection"] = "owner-declared"
     probe = job.probe or {}
     pinned = {
         "harness": _harness(),

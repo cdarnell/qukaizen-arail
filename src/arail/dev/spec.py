@@ -65,8 +65,16 @@ class TaskSpec:
     prepare: list[list[str]]
     limits: dict[str, int]
     start_tier: Optional[str] = None
+    owner_declared: list[str] = field(default_factory=list)     # ids of UNKNOWN-class commands the owner's own ``protected:`` stands behind
+    warnings: list[str] = field(default_factory=list)           # spec-load warnings (printed, not digested)
 
     def normalized(self) -> dict:
+        d = self._normalized()
+        if self.owner_declared:
+            d["owner_declared"] = list(self.owner_declared)
+        return d
+
+    def _normalized(self) -> dict:
         return {"schema": SCHEMA, "id": self.id, "slug": self.slug, "repo": self.repo, "base": self.base,
                 "goal": self.goal, "tags": sorted(self.tags), "acceptance": [a.as_dict() for a in self.acceptance],
                 "protected": list(self.protected), "env": {"prepare": self.prepare}, "limits": dict(self.limits),
@@ -91,7 +99,10 @@ OPTIONS_WITH_VALUE = frozenset({
     "-k", "-m", "-p", "-c", "-o", "-n", "-r", "-t", "-W", "--deselect", "--ignore", "--ignore-glob", "--maxfail", "--rootdir",
     "--confcutdir", "--tb", "--timeout", "--durations", "--import", "--basetemp", "--junitxml", "--test-name-pattern",
     "--test-reporter", "--reporter", "--testNamePattern", "--pool", "--config", "--project", "--root", "--dir", "--select",
-    "--extend-select", "--ignore-patterns", "--output-format"})
+    "--extend-select", "--ignore-patterns", "--output-format", "--import-mode", "--override-ini"})
+
+# pytest ``-o key=value`` keys that cannot load code or change what is collected (review N7).
+SAFE_INI_KEYS = frozenset({"cache_dir", "console_output_style", "junit_family", "log_cli", "log_cli_level", "log_level", "xfail_strict"})
 
 
 def _git_type(repo_path: Path, base: str, rel: str) -> str:
@@ -130,12 +141,95 @@ def is_test_runner(argv: list[str]) -> bool:
     if head in TEST_RUNNER_NAMES:
         return True
     if head == "python":
-        return "-m" in argv[1:-1] and argv[argv.index("-m") + 1] in TEST_RUNNER_MODULES
+        inv = _python_invocation(argv)
+        return bool(inv) and inv[0] == "module" and inv[1] in TEST_RUNNER_MODULES
     if head == "node":
         return "--test" in argv[1:]
     if head in ("npx", "pnpm", "yarn", "bunx", "npm"):
         return any(t in TEST_RUNNER_NAMES for t in argv[1:4])
     return False
+
+
+def _python_invocation(argv: list[str]) -> Optional[tuple[str, str, int]]:
+    """What a ``python`` argv runs: ``("module", name, i)`` for ``-m name`` (also joined, ``-Im name``, ``-mname``), ``("script", path, i)``
+    for a file, ``("code", "", i)`` for ``-c``; ``i`` is the index after it. None when it runs nothing recognisable (review N8)."""
+    i = 1
+    while i < len(argv):
+        t = argv[i]
+        if t == "-":
+            return ("code", "", i + 1)
+        if t.startswith("--"):
+            i += 1
+            continue
+        if t.startswith("-"):
+            letters = t[1:]
+            for k, ch in enumerate(letters):
+                rest = letters[k + 1:]
+                if ch == "m":
+                    if rest:
+                        return ("module", rest, i + 1)
+                    return ("module", argv[i + 1], i + 2) if i + 1 < len(argv) else None
+                if ch == "c":
+                    return ("code", "", i + 1)
+                if ch in "WX":
+                    if not rest:
+                        i += 1
+                    break
+            i += 1
+            continue
+        return ("script", t, i + 1)
+    return None
+
+
+def _node_script(argv: list[str]) -> Optional[str]:
+    """The first positional token of a ``node`` argv (the file it executes), or None (``-e``/``-p`` code, no file)."""
+    i = 1
+    while i < len(argv):
+        t = argv[i]
+        i += 1
+        if t.startswith("-"):
+            name = t.split("=", 1)[0]
+            if name in ("-e", "--eval", "-p", "--print"):
+                return None
+            if "=" not in t and (name in LOAD_VALUE_OPTIONS or name in ("-r", "--input-type", "--conditions", "-C")) and i < len(argv):
+                i += 1
+            continue
+        return t
+    return None
+
+
+RUNNER, STATIC, UNKNOWN = "RUNNER", "STATIC", "UNKNOWN"
+# Commands that run no repo code: their configuration files are default-protected (review R3-B3).
+STATIC_CHECKS = (("python", "-m", "py_compile"), ("python", "-m", "ruff", "check"), ("node", "--check"), ("npx", "tsc", "--noEmit"))
+
+
+def _is_static(argv: list[str]) -> bool:
+    head = os.path.basename(argv[0]) if argv else ""
+    if re.fullmatch(r"python[0-9.]*", head):
+        head = "python"
+    probe = (head, *argv[1:])
+    return any(probe[:len(p)] == p for p in STATIC_CHECKS)
+
+
+def executes_repo_file(argv: list[str]) -> Optional[str]:
+    """The repo file a ``node <file>`` / ``node --experimental-strip-types <file>`` / ``python <file>`` argv executes, else None."""
+    if not argv or _is_static(argv):
+        return None
+    head = os.path.basename(argv[0])
+    if re.fullmatch(r"python[0-9.]*", head):
+        inv = _python_invocation(argv)
+        return inv[1] if inv and inv[0] == "script" else None
+    if head == "node" and not is_test_runner(argv):
+        return _node_script(argv)
+    return None
+
+
+def classify(argv: list[str]) -> str:
+    """RUNNER (a test runner, or a command that executes a repo file), STATIC (a known check that runs no repo code) or UNKNOWN,
+    from the argv alone, never from ``kind`` (review R3-B3)."""
+    if is_test_runner(argv) or executes_repo_file(argv) is not None:
+        return RUNNER
+    return STATIC if _is_static(argv) else UNKNOWN
 
 
 # Options whose value is a file or directory the runner reads its configuration from: protected like the tests are (review N1).
@@ -151,7 +245,7 @@ def _split_option(tok: str) -> tuple[str, Optional[str]]:
             name, value = tok.split("=", 1)
             return name, value
         return tok, None
-    if len(tok) > 2 and tok[:2] in ("-p", "-c"):
+    if len(tok) > 2 and tok[:2] in ("-p", "-c", "-o"):
         return tok[:2], tok[2:]
     return tok, None
 
@@ -204,7 +298,8 @@ def acceptance_protected(repo: RepoEntry, base: str, a: Acceptance, field_name: 
     no positional target (``python -m pytest -q``) is a spec error: the runner would collect whatever it finds, and
     the model could edit all of it. A lint or build command's target is the code the model is meant to change.
     """
-    if a.kind != "test" and not is_test_runner(a.argv):
+    cls = classify(a.argv)
+    if cls == UNKNOWN or (cls == STATIC and a.kind != "test"):
         return []
     out: list[str] = []
 
@@ -212,7 +307,15 @@ def acceptance_protected(repo: RepoEntry, base: str, a: Acceptance, field_name: 
         if g and g not in out:
             out.append(g)
 
-    toks = a.argv[_command_words(repo, a.argv):]
+    exec_only = executes_repo_file(a.argv) is not None            # ``node file`` / ``python file``: the file is the one target, the rest are its arguments
+    head = os.path.basename(a.argv[0])
+    inv = _python_invocation(a.argv) if re.fullmatch(r"python[0-9.]*", head) else None
+    if inv and inv[0] == "module":
+        toks = a.argv[inv[2]:]
+    elif inv and inv[0] == "script":
+        toks = a.argv[inv[2] - 1:]
+    else:
+        toks = a.argv[_command_words(repo, a.argv):]
     targets = 0
     i = 0
     while i < len(toks):
@@ -226,7 +329,12 @@ def acceptance_protected(repo: RepoEntry, base: str, a: Acceptance, field_name: 
                 i += 1
             if value is None:
                 continue
-            if name in CONFIG_VALUE_OPTIONS:
+            if name in ("-o", "--override-ini"):
+                key = value.split("=", 1)[0].strip()
+                if key not in SAFE_INI_KEYS:
+                    raise SpecError(field_name, f"`{name} {key}` can load code or change collection; put it in a protected config file "
+                                    f"instead (safe keys: {', '.join(sorted(SAFE_INI_KEYS))})")
+            elif name in CONFIG_VALUE_OPTIONS:
                 add(_protect_path(repo, base, a.cwd, value, field_name, f"{name} value", required=True))
             elif name in LOAD_VALUE_OPTIONS:
                 add(_protect_path(repo, base, a.cwd, value, field_name, f"{name} value", required=False))
@@ -252,6 +360,8 @@ def acceptance_protected(repo: RepoEntry, base: str, a: Acceptance, field_name: 
                             "a test target that does not exist cannot be protected")
         targets += 1
         add(glob)
+        if exec_only:
+            break
     if targets == 0:
         raise SpecError(field_name, "a test command names no test file or directory, so the runner would collect whatever it finds "
                         "and the model could edit all of it; name the test files or the directory that holds them")
@@ -306,6 +416,18 @@ def _parse_acceptance(raw: Any, repo: RepoEntry) -> list[Acceptance]:
     return out
 
 
+def _fix_surface_warnings(acceptance: list, derived: list[str]) -> list[str]:
+    """Review N10: a test target that sits on an import root (``src``) protects the code the task is meant to change."""
+    out = []
+    for i, a in enumerate(acceptance):
+        roots = {posixpath.normpath(posixpath.join(a.cwd or ".", p)) for p in a.env.get("PYTHONPATH", "").split(":") if p} | {"src", "lib"}
+        hit = [g for g in derived if g not in policy.DEFAULT_PROTECTED and g.endswith("/**") and g[:-3] in roots]
+        hit += [g for g in derived if g in roots]
+        if hit:
+            out.append(f"acceptance[{i}] names {hit[0]!r} as a test target; it protects the code you asked to change, so the task cannot pass")
+    return out
+
+
 def load_spec(raw: dict, allowlist: dict[str, RepoEntry], *, now_slug: str = "") -> TaskSpec:
     """Validate ``raw`` into a ``TaskSpec``. ``now_slug`` makes a default id (a timestamp) deterministic in tests."""
     if not isinstance(raw, dict):
@@ -352,7 +474,17 @@ def load_spec(raw: dict, allowlist: dict[str, RepoEntry], *, now_slug: str = "")
     base_ref = str(raw.get("base") or "HEAD")
     base = _resolve_base(repo.path, base_ref)
     protected: list[str] = []
+    own = [str(g) for g in raw.get("protected") or [] if str(g) not in policy.DEFAULT_PROTECTED]
+    owner_declared: list[str] = []
+    for i, a in enumerate(acceptance):
+        if classify(a.argv) != UNKNOWN:
+            continue
+        if not own:
+            raise SpecError(f"acceptance[{i}].argv", f"`{' '.join(a.argv[:2])}` is neither a known test runner nor a static check, so the files it "
+                            "reads cannot be told from the code you asked to change: list them under `protected:`, or use a known runner")
+        owner_declared.append(a.id)
     derived = [g for i, a in enumerate(acceptance) for g in acceptance_protected(repo, base, a, f"acceptance[{i}].argv")]
+    warnings = _fix_surface_warnings(acceptance, derived)
     for g in [*policy.DEFAULT_PROTECTED, *[str(g) for g in raw.get("protected") or []], *derived]:
         if g not in protected:
             protected.append(g)
@@ -361,4 +493,5 @@ def load_spec(raw: dict, allowlist: dict[str, RepoEntry], *, now_slug: str = "")
         raise SpecError("id", "must match [a-z0-9-]{3,70}")
     return TaskSpec(id=tid, slug=slug, repo=repo.name, base=base, base_ref=base_ref, goal=goal_clean,
                     goal_redactions=n_red, tags=list(tags), acceptance=acceptance, protected=protected,
-                    prepare=[list(p) for p in prepare], limits=limits, start_tier=start_tier)
+                    prepare=[list(p) for p in prepare], limits=limits, start_tier=start_tier, owner_declared=owner_declared,
+                    warnings=warnings)

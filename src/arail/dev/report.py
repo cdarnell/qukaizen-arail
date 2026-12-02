@@ -21,7 +21,9 @@ def format_report(rec: dict, ledger_lines: list[dict]) -> list[str]:
                  f"{n('limits.iterations', lim['iterations'])}; redactions {n('environment.redactions', env['redactions'])}")
     for a in p["acceptance"]:
         lines.append(f"check {a['id']}: base exit {n('acceptance[].baseline_exit', a['baseline_exit'])}, loop exit "
-                     f"{n('acceptance[].loop_exit', a['loop_exit'])}, verifier exit {n('acceptance[].verifier_exit', a['verifier_exit'])}")
+                     f"{n('acceptance[].loop_exit', a['loop_exit'])}, verifier exit {n('acceptance[].verifier_exit', a['verifier_exit'])}"
+                     + ("; protection: owner-declared (the owner's own protected: list stands behind this command, not the machine)"
+                        if a.get("protection") == "owner-declared" else ""))
     for it in p["iterations"]:
         led = next((l for l in ledger_lines if l["iteration"] == it["n"]), None)
         extra = ""

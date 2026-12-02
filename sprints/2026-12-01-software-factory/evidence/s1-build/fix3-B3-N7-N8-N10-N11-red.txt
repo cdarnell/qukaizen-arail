@@ -1,0 +1,168 @@
+# red on the old code (HEAD 28f3fcd3 plus a stub classify() that raises, so the module imports); tests/dev/test_round3_classify.py
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E       NotImplementedError: no classifier in the old code
+E           AssertionError: ['python', '-Im', 'pytest', 't']
+E           assert False
+E            +  where False = is_test_runner(['python', '-Im', 'pytest', 't'])
+E       AssertionError: assert ('acceptance[0].argv' == 'acceptance[0].argv'
+E         
+E           acceptance[0].argv and 'neither a known test runner nor a static check' in 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them')
+E        +  where 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them' = str(SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them'))
+E        +    where SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') = <ExceptionInfo SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') tblen=5>.value
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       AssertionError: assert ('acceptance[0].argv' == 'acceptance[0].argv'
+E         
+E           acceptance[0].argv and 'neither a known test runner nor a static check' in 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them')
+E        +  where 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them' = str(SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them'))
+E        +    where SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') = <ExceptionInfo SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') tblen=5>.value
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       AssertionError: assert ('acceptance[0].argv' == 'acceptance[0].argv'
+E         
+E           acceptance[0].argv and 'neither a known test runner nor a static check' in 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them')
+E        +  where 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them' = str(SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them'))
+E        +    where SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') = <ExceptionInfo SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') tblen=5>.value
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       assert ('acceptance[0].argv' == 'acceptance[0].argv'
+E         
+E           acceptance[0].argv and 'neither a known test runner nor a static check' in "acceptance[0].argv: 'pytest' names no file or directory in qukaizen-arail at 50f9f4c0cc7f: a test target that does not exist cannot be protected")
+E        +  where "acceptance[0].argv: 'pytest' names no file or directory in qukaizen-arail at 50f9f4c0cc7f: a test target that does not exist cannot be protected" = str(SpecError("acceptance[0].argv: 'pytest' names no file or directory in qukaizen-arail at 50f9f4c0cc7f: a test target that does not exist cannot be protected"))
+E        +    where SpecError("acceptance[0].argv: 'pytest' names no file or directory in qukaizen-arail at 50f9f4c0cc7f: a test target that does not exist cannot be protected") = <ExceptionInfo SpecError("acceptance[0].argv: 'pytest' names no file or directory in qukaizen-arail at 50f9f4c0cc7f: a test target that does not exist cannot be protected") tblen=5>.value
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       AssertionError: assert ('acceptance[0].argv' == 'acceptance[0].argv'
+E         
+E           acceptance[0].argv and 'neither a known test runner nor a static check' in 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them')
+E        +  where 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them' = str(SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them'))
+E        +    where SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') = <ExceptionInfo SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') tblen=5>.value
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       AssertionError: assert ('acceptance[0].argv' == 'acceptance[0].argv'
+E         
+E           acceptance[0].argv and 'neither a known test runner nor a static check' in 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them')
+E        +  where 'acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them' = str(SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them'))
+E        +    where SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') = <ExceptionInfo SpecError('acceptance[0].argv: a test command names no test file or directory, so the runner would collect whatever it finds and the model could edit all of it; name the test files or the directory that holds them') tblen=5>.value
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       AttributeError: 'TaskSpec' object has no attribute 'owner_declared'
+E       AssertionError: assert [None, None] == ['owner-declared', None]
+E         
+E         At index 0 diff: None != 'owner-declared'
+E         Use -v to get more diff
+E       AttributeError: 'TaskSpec' object has no attribute 'owner_declared'
+E       AssertionError: assert 'tests/check.test.ts' in ['**/conftest.py', 'pytest.ini', '.pytest.ini', 'tox.ini', 'setup.cfg', 'pyproject.toml', ...]
+E        +  where ['**/conftest.py', 'pytest.ini', '.pytest.ini', 'tox.ini', 'setup.cfg', 'pyproject.toml', ...] = TaskSpec(id='t-fix-calc', slug='fix-calc', repo='qukaizen-arail', base='8680f223716a56fe342c32ca41f1ba8c3adf597e', bas..._tokens': 2048, 'deadline_s': 120, 'acceptance_timeout_s': 300, 'act_turns': 15, 'aimless_calls': 10}, start_tier=None).protected
+E       AssertionError: assert 'tests/check.test.ts' in ['**/conftest.py', 'pytest.ini', '.pytest.ini', 'tox.ini', 'setup.cfg', 'pyproject.toml', ...]
+E        +  where ['**/conftest.py', 'pytest.ini', '.pytest.ini', 'tox.ini', 'setup.cfg', 'pyproject.toml', ...] = TaskSpec(id='t-fix-calc', slug='fix-calc', repo='qukaizen-arail', base='8680f223716a56fe342c32ca41f1ba8c3adf597e', bas..._tokens': 2048, 'deadline_s': 120, 'acceptance_timeout_s': 300, 'act_turns': 15, 'aimless_calls': 10}, start_tier=None).protected
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       assert ('acceptance[0].argv' == 'acceptance[0].argv'
+E         
+E           acceptance[0].argv and 'protected config file' in "acceptance[0].argv: 'python_classes=X' names no file or directory in qukaizen-arail at 5a99604d1322: a test target that does not exist cannot be protected")
+E        +  where "acceptance[0].argv: 'python_classes=X' names no file or directory in qukaizen-arail at 5a99604d1322: a test target that does not exist cannot be protected" = str(SpecError("acceptance[0].argv: 'python_classes=X' names no file or directory in qukaizen-arail at 5a99604d1322: a test target that does not exist cannot be protected"))
+E        +    where SpecError("acceptance[0].argv: 'python_classes=X' names no file or directory in qukaizen-arail at 5a99604d1322: a test target that does not exist cannot be protected") = <ExceptionInfo SpecError("acceptance[0].argv: 'python_classes=X' names no file or directory in qukaizen-arail at 5a99604d1322: a test target that does not exist cannot be protected") tblen=5>.value
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+E               arail.dev.spec.SpecError: acceptance[0].argv: 'importlib' names no file or directory in qukaizen-arail at f6511838e2d5: a test target that does not exist cannot be protected
+E       AttributeError: 'TaskSpec' object has no attribute 'warnings'
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -m pytest -q]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python3.11 -m unittest]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[npx vitest run t]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[node --test t]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[node --experimental-strip-types tests/x.test.ts]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[node tests/x.js]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python tests/check.py]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -Im pytest t]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -Bm pytest t]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -W error -m]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[npx --yes vitest run]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -m py_compile x.py]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -m ruff check]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[node --check x.js]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[npx tsc --noEmit]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[make test]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[npm test]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[pnpm test]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[tox]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -m tox]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[uv run pytest]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[sh -c pytest]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[bash run_tests.sh]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[env X=1 pytest]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -m coverage run]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -c print(1)]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[node -e 1]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -Im py_compile x.py]
+FAILED tests/dev/test_round3_classify.py::test_every_command_is_classified_by_its_argv[python -m ruff format]
+FAILED tests/dev/test_round3_classify.py::test_joined_interpreter_flags_are_recognised_as_a_runner
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv0-test]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv0-lint]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv0-build]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv1-test]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv1-lint]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv1-build]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv2-test]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv2-lint]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv2-build]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv3-test]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv3-lint]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv3-build]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv4-test]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv4-lint]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv4-build]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv5-test]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv5-lint]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_a_spec_error_without_an_owner_protected_list[argv5-build]
+FAILED tests/dev/test_round3_classify.py::test_an_unrecognised_command_is_accepted_when_the_owner_lists_protected_files_and_the_record_says_so
+FAILED tests/dev/test_round3_classify.py::test_the_record_and_the_report_carry_owner_declared_protection
+FAILED tests/dev/test_round3_classify.py::test_a_spec_made_only_of_static_checks_loads
+FAILED tests/dev/test_round3_classify.py::test_a_node_script_runner_protects_its_script_whatever_the_kind[lint]
+FAILED tests/dev/test_round3_classify.py::test_a_node_script_runner_protects_its_script_whatever_the_kind[build]
+FAILED tests/dev/test_round3_classify.py::test_editing_a_node_script_run_as_a_build_command_no_longer_gives_a_false_pass
+FAILED tests/dev/test_round3_classify.py::test_an_unsafe_ini_override_is_a_spec_error[opt0]
+FAILED tests/dev/test_round3_classify.py::test_an_unsafe_ini_override_is_a_spec_error[opt1]
+FAILED tests/dev/test_round3_classify.py::test_an_unsafe_ini_override_is_a_spec_error[opt2]
+FAILED tests/dev/test_round3_classify.py::test_an_unsafe_ini_override_is_a_spec_error[opt3]
+FAILED tests/dev/test_round3_classify.py::test_an_unsafe_ini_override_is_a_spec_error[opt4]
+FAILED tests/dev/test_round3_classify.py::test_an_unsafe_ini_override_is_a_spec_error[opt5]
+FAILED tests/dev/test_round3_classify.py::test_an_unsafe_ini_override_is_a_spec_error[opt6]
+FAILED tests/dev/test_round3_classify.py::test_the_ini_override_plugin_route_is_closed_end_to_end
+FAILED tests/dev/test_round3_classify.py::test_a_split_import_mode_value_is_not_read_as_a_target
+FAILED tests/dev/test_round3_classify.py::test_a_target_on_the_fix_surface_draws_a_warning
+64 failed, 3 passed, 1 warning in 4.03s
