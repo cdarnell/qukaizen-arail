@@ -1,0 +1,186 @@
+"""Task spec loader: ``arail.dev-task-spec/v1``.
+
+A spec is a goal plus acceptance commands for one allowlisted repo. Bad input exits 2 with the
+field named (``SpecError``); a repo that is not allowlisted, or ``qukaizen-pipeline``, exits 1
+(``PolicyError``). ``kind: 3d-eval`` and any non-zero ``frontier_tokens`` are refused in S1.
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+from arail.dev import policy
+from arail.dev.policy import PolicyError, RepoEntry
+from arail.dev.canon import digest_of
+
+SCHEMA = "arail.dev-task-spec/v1"
+TAGS = ("bugfix", "feature", "refactor", "planning", "architecture", "trivial")
+KINDS = ("test", "lint", "build", "3d-eval")
+GOAL_MAX = 4000
+TIMEOUT_MAX = 900
+
+CAPS = {"iterations": 6, "turns": 40, "wall_s": 1800, "max_output_tokens": 2048, "deadline_s": 120,
+        "acceptance_timeout_s": 300, "act_turns": 15, "aimless_calls": 10}
+
+
+class SpecError(ValueError):
+    """Invalid spec. ``field`` names the offending field."""
+
+    def __init__(self, field_name: str, message: str) -> None:
+        super().__init__(f"{field_name}: {message}")
+        self.field = field_name
+
+
+@dataclass
+class Acceptance:
+    id: str
+    kind: str
+    argv: list[str]
+    cwd: str = "."
+    timeout_s: int = 300
+    env: dict[str, str] = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return {"id": self.id, "kind": self.kind, "argv": list(self.argv), "cwd": self.cwd,
+                "timeout_s": self.timeout_s, "env": dict(self.env)}
+
+
+@dataclass
+class TaskSpec:
+    id: str
+    slug: str
+    repo: str
+    base: str                       # 40-hex
+    base_ref: str                   # what the caller wrote
+    goal: str
+    goal_redactions: int
+    tags: list[str]
+    acceptance: list[Acceptance]
+    protected: list[str]
+    prepare: list[list[str]]
+    limits: dict[str, int]
+    start_tier: Optional[str] = None
+
+    def normalized(self) -> dict:
+        return {"schema": SCHEMA, "id": self.id, "slug": self.slug, "repo": self.repo, "base": self.base,
+                "goal": self.goal, "tags": sorted(self.tags), "acceptance": [a.as_dict() for a in self.acceptance],
+                "protected": list(self.protected), "env": {"prepare": self.prepare}, "limits": dict(self.limits),
+                "start_tier": self.start_tier}
+
+    def digest(self) -> str:
+        return digest_of(self.normalized())
+
+
+def _resolve_base(repo_path: Path, ref: str) -> str:
+    if re.fullmatch(r"[0-9a-f]{40}", ref):
+        return ref
+    r = subprocess.run(["git", "-C", str(repo_path), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+                       capture_output=True, text=True, timeout=30)
+    if r.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", r.stdout.strip()):
+        raise SpecError("base", f"{ref!r} does not resolve to a commit in {repo_path.name}")
+    return r.stdout.strip()
+
+
+def _rel_ok(value: str, name: str) -> str:
+    if not isinstance(value, str) or value.startswith("/") or ".." in Path(value).parts:
+        raise SpecError(name, f"{value!r} must be a relative path inside the worktree")
+    return value or "."
+
+
+def _parse_acceptance(raw: Any, repo: RepoEntry) -> list[Acceptance]:
+    if not isinstance(raw, list) or not raw:
+        raise SpecError("acceptance", "at least one acceptance command is required")
+    out, seen = [], set()
+    for i, a in enumerate(raw):
+        n = f"acceptance[{i}]"
+        if not isinstance(a, dict):
+            raise SpecError(n, "must be a mapping")
+        aid = str(a.get("id") or "")
+        if not re.fullmatch(r"[a-z0-9_-]{1,30}", aid) or aid == "syntax":
+            raise SpecError(f"{n}.id", "must match [a-z0-9_-]{1,30} and not be 'syntax'")
+        if aid in seen:
+            raise SpecError(f"{n}.id", f"duplicate id {aid!r}")
+        seen.add(aid)
+        kind = a.get("kind", "test")
+        if kind == "3d-eval":
+            raise SpecError(f"{n}.kind", "3d-eval is refused in S1: 3DEval grades model answers against Worlds, not code")
+        if kind not in KINDS:
+            raise SpecError(f"{n}.kind", f"must be one of {', '.join(KINDS)}")
+        argv = a.get("argv")
+        if not isinstance(argv, list) or not argv or not all(isinstance(x, str) for x in argv):
+            raise SpecError(f"{n}.argv", "must be a non-empty list of strings")
+        if not policy.argv_allowed(repo, argv):
+            raise SpecError(f"{n}.argv", f"{argv[:4]} is not on {repo.name}'s command allowlist")
+        try:
+            timeout = int(a.get("timeout_s", CAPS["acceptance_timeout_s"]))
+        except (TypeError, ValueError):
+            raise SpecError(f"{n}.timeout_s", "must be an integer") from None
+        if not 1 <= timeout <= TIMEOUT_MAX:
+            raise SpecError(f"{n}.timeout_s", f"must be 1..{TIMEOUT_MAX}")
+        env = a.get("env") or {}
+        if not isinstance(env, dict) or not set(env) <= policy.ACCEPTANCE_ENV_KEYS:
+            raise SpecError(f"{n}.env", f"only {sorted(policy.ACCEPTANCE_ENV_KEYS)} may be set")
+        for k, v in env.items():
+            if k == "PYTHONPATH":
+                for part in str(v).split(":"):
+                    _rel_ok(part, f"{n}.env.PYTHONPATH")
+        out.append(Acceptance(aid, kind, list(argv), _rel_ok(a.get("cwd", "."), f"{n}.cwd"), timeout,
+                              {str(k): str(v) for k, v in env.items()}))
+    return out
+
+
+def load_spec(raw: dict, allowlist: dict[str, RepoEntry], *, now_slug: str = "") -> TaskSpec:
+    """Validate ``raw`` into a ``TaskSpec``. ``now_slug`` makes a default id (a timestamp) deterministic in tests."""
+    if not isinstance(raw, dict):
+        raise SpecError("spec", "must be a mapping")
+    if raw.get("schema", SCHEMA) != SCHEMA:
+        raise SpecError("schema", f"must be {SCHEMA}")
+    repo_name = str(raw.get("repo") or "")
+    policy.refuse_pipeline(repo_name)
+    repo = allowlist.get(repo_name)
+    if repo is None:
+        raise PolicyError("repo_not_allowed", f"repo {repo_name!r} is not on the allowlist ({', '.join(allowlist) or 'empty'})")
+    policy.refuse_pipeline(repo.name, repo.path, repo.remote)
+    slug = str(raw.get("slug") or "")
+    if not re.fullmatch(r"[a-z0-9-]{3,40}", slug):
+        raise SpecError("slug", "must match [a-z0-9-]{3,40}")
+    goal = raw.get("goal")
+    if not isinstance(goal, str) or not goal.strip():
+        raise SpecError("goal", "required")
+    if len(goal) > GOAL_MAX:
+        raise SpecError("goal", f"at most {GOAL_MAX} characters (got {len(goal)})")
+    goal_clean, n_red = policy.redact_text(goal)
+    tags = raw.get("tags") or []
+    if not isinstance(tags, list) or not set(tags) <= set(TAGS):
+        raise SpecError("tags", f"each must be one of {', '.join(TAGS)}")
+    if raw.get("frontier_tokens", 0) not in (0, None):
+        raise SpecError("frontier_tokens", "refused in S1: no frontier slot exists")
+    start_tier = raw.get("start_tier")
+    if start_tier not in (None, "local-small", "local-code"):
+        raise SpecError("start_tier", "S1 accepts local-small or local-code only")
+    limits = dict(CAPS)
+    for k, v in (raw.get("limits") or {}).items():
+        if k not in CAPS:
+            raise SpecError(f"limits.{k}", f"unknown limit; known: {', '.join(CAPS)}")
+        if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+            raise SpecError(f"limits.{k}", "must be a positive integer")
+        if v > CAPS[k]:
+            raise SpecError(f"limits.{k}", f"may only lower the global cap {CAPS[k]} (got {v})")
+        limits[k] = v
+    acceptance = _parse_acceptance(raw.get("acceptance"), repo)
+    prepare = (raw.get("env") or {}).get("prepare") or []
+    for i, argv in enumerate(prepare):
+        if not isinstance(argv, list) or not policy.argv_allowed(repo, argv):
+            raise SpecError(f"env.prepare[{i}]", "must be an allowlisted argv list")
+    protected = list(policy.DEFAULT_PROTECTED) + [str(g) for g in raw.get("protected") or []]
+    base_ref = str(raw.get("base") or "HEAD")
+    base = _resolve_base(repo.path, base_ref)
+    tid = str(raw.get("id") or (f"{now_slug}-{slug}" if now_slug else slug))
+    if not re.fullmatch(r"[a-z0-9-]{3,70}", tid):
+        raise SpecError("id", "must match [a-z0-9-]{3,70}")
+    return TaskSpec(id=tid, slug=slug, repo=repo.name, base=base, base_ref=base_ref, goal=goal_clean,
+                    goal_redactions=n_red, tags=list(tags), acceptance=acceptance, protected=protected,
+                    prepare=[list(p) for p in prepare], limits=limits, start_tier=start_tier)
