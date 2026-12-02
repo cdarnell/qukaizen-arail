@@ -382,7 +382,7 @@ class Loop:
             self.head_msgs.append({"role": "assistant", "content": plan.text})
             self.say("plan: " + plan.text.strip().splitlines()[0][:100])
         carry = plan_it
-        prev_diff = worktree.diff_summary(j.wt.path, j.wt.base)["diff_digest"]
+        prev_diff: Optional[str] = None            # "diff unchanged" compares an iteration with the one before it, so from iteration 2
         failed_iters = no_progress = 0
         prev_after = before
         for n in range(1, self.L["iterations"] + 1):
@@ -411,7 +411,7 @@ class Loop:
                 no_progress = no_progress + 1 if after >= prev_after else 0
                 esc = it["pending"]
                 capped = it["end"].startswith("cap:")          # a cap that ended the ACT is the reason, not T1/T2
-                if not esc and not capped and summ["diff_digest"] == prev_diff:
+                if not esc and not capped and prev_diff is not None and summ["diff_digest"] == prev_diff:
                     esc = self._esc("T2", "diff unchanged", 0)
                 if not esc and not capped and no_progress >= T2_NO_PROGRESS_ITERATIONS:
                     esc = self._esc("T2", T2_NO_PROGRESS_ITERATIONS, no_progress)

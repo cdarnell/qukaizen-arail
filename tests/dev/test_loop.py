@@ -188,12 +188,13 @@ def test_t2_no_progress_for_two_iterations(tmp_path):
     assert out.escalation["trigger"] == "T2" and len(out.iterations) == 2
 
 
-def test_t2_when_the_diff_did_not_change(tmp_path):
+def test_t2_when_the_diff_did_not_change_between_iterations(tmp_path):
     e = H.make_env(tmp_path)
     read = turn(calls=[("read_file", {"path": "src/calc.py"})])
     check = turn(calls=[("run_check", {"id": "unit"})])
     j, out = run(e, FakeProvider([turn("plan"), read, check]))
     assert out.escalation["trigger"] == "T2" and out.escalation["threshold"] == "diff unchanged"
+    assert len(out.iterations) == 2 and out.iterations[0]["result"] == "acceptance_failed"      # iteration 1 gets a second chance
 
 
 def test_t3_planning_tag_is_not_run(tmp_path):
