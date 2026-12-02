@@ -132,7 +132,8 @@ def validity_check(p: Prepared, scratch: Path, ws: Optional[Path] = None) -> dic
     try:
         for ln in p.links:
             worktree.apply_link(vdir, ln)
-        sb = sandbox.TaskSandbox(vdir, ws, [p.source, p.clone], tools=p.entry.tools)
+        env = {k: v for k, v in os.environ.items() if k != "ARAIL_DATA_DIR"}      # QA3 note: validity must not depend on the caller's data dir
+        sb = sandbox.TaskSandbox(vdir, ws, [p.source, p.clone], tools=p.entry.tools, base_env=env)
         from arail.dev import accept
         a = {**p.acceptance}
         r1 = accept.run_one(sb, a, vdir)

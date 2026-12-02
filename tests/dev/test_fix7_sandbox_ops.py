@@ -53,7 +53,7 @@ def test_a_sandboxed_process_can_still_signal_its_own_children_group_and_itself(
 def test_a_signal_to_a_process_outside_the_sandbox_is_refused_by_kill_pkill_and_killall(tmp_path):
     """Three routes (``os.kill``, the ``kill`` binary, ``pkill``) against a synthetic victim started outside."""
     e, sb = _box(tmp_path)
-    victim = subprocess.Popen(["/bin/sleep", "61"])
+    victim = subprocess.Popen(["/bin/sleep", "61"], start_new_session=True)       # own group: a regression fails the test, it cannot signal pytest
     try:
         sb.run(["/bin/kill", "-KILL", str(victim.pid)], timeout_s=20)
         sb.run(["/usr/bin/pkill", "-KILL", "-f", "sleep 61"], timeout_s=20)
