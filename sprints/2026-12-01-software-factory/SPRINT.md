@@ -31,7 +31,8 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | review (round 2) | architect (review) | REVIEW.md | BLOCK, back to build | 2026-12-02 | 2026-12-02 | BLOCK (`47c1e9ca`): B1 closed; B2′ a false PASS is still possible when a test command has no positional target or is labelled a non-test kind; N1 to N3 should-fix |
 | build (fix round 2) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | B2′ and N1 to N6 fixed; 429 passed, 1 skipped; bench validity 7 of 7; one item for the architect (unrecognised runners get no test protection) |
 | review (round 3, narrow) | architect (review) | REVIEW.md | BLOCK, back to build | 2026-12-02 | 2026-12-02 | BLOCK (`7f1f801d`): B2′ closed; three new false-PASS routes: R3-B1 a new file shadows the runner or its imports, R3-B2 test-folder files decide the verifier's verdict, R3-B3 unrecognised runners get no protection; ruling: classify by argv and fail closed |
-| build (fix round 3) | builder | BUILD_LOG.md | in progress | 2026-12-02 | — | — |
+| build (fix round 3) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | R3-B1 to B3 and N7 to N11 fixed, two further routes closed; 547 passed, 2 skipped, 3 strict xfail (three open routes: source special-cases the test, oracle in an unprotected data file, oracle in a `src/` helper); bench validity 7 of 7 |
+| review (round 4, narrow) | architect (review) | REVIEW.md | in progress | 2026-12-02 | — | — |
 | test | qa | TEST_REPORT.md | pending | — | — | — |
 | ship | — | PR | pending (owner's call) | — | — | — |
 
