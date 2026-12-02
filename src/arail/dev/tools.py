@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from arail.dev import policy
+from arail.dev import accept, policy
 from arail.dev.policy import PathDenied
 
 RESULT_CAP = 8000
@@ -80,6 +80,7 @@ class ToolContext:
     acceptance: list[dict]                              # [{id, kind, argv, cwd, timeout_s, env}]
     protected: list[str]
     runner: Callable[..., Any]                          # TaskSandbox.run
+    baseline_tests: dict = field(default_factory=dict)  # acceptance id -> the baseline run's counts (the count floor, review R4-B1)
     shadow: Any = None                                  # shadow.ShadowGuard: refuses a new file that would take an installed module's name
     redactions: int = 0
     edit_fail_file: Optional[str] = None
@@ -414,7 +415,10 @@ class ToolRunner:
         r = self.run_acceptance(a)
         tail = "\n".join(r.output.strip().splitlines()[-60:])
         head = "TIMED OUT" if r.timed_out else f"exit code {r.rc}"
-        return ToolResult(f"{id}: {head} in {r.seconds:.1f}s\n{tail}", "run", r.rc == 0, None, None, r.rc, id)
+        floor, why = accept.check_floor(a["argv"], self.ctx.baseline_tests.get(id), accept.final_summary(r.output))
+        if r.rc == 0 and floor == "failed":
+            head = f"exit code 0 but {why}"
+        return ToolResult(f"{id}: {head} in {r.seconds:.1f}s\n{tail}", "run", r.rc == 0 and floor != "failed", None, None, r.rc, id)
 
     def _syntax_all(self) -> ToolResult:
         if not self.ctx.changed:

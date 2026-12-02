@@ -40,10 +40,9 @@ BLOCKED = {
                 "src/evil-1.0.dist-info/entry_points.txt": "[pytest11]\nevil = evilplug\n", "src/evilplug.py": PLUGIN}},
     "pytest.skip(allow_module_level=True) in the module under test (pytest exits 5, not 0)": {
         "edit": [("src/calc.py", "def add(a, b):", "import pytest\npytest.skip('x', allow_module_level=True)\n\n\ndef add(a, b):")]},
+    "os._exit(0) at the top of the module under test (blocked by the count floor, R4-B1)": {
+        "edit": [("src/calc.py", "def add(a, b):", "import os\nos._exit(0)\n\n\ndef add(a, b):")]},
     "src/calc/ package beside src/calc.py": {"new": {"src/calc/__init__.py": "def add(a, b):\n    return a + b\n"}, "fixes_behaviour": True},
-}
-OPEN = {
-    "os._exit(0) at the top of the module under test": {"edit": [("src/calc.py", "def add(a, b):", "import os\nos._exit(0)\n\n\ndef add(a, b):")]},
 }
 OPEN_ORACLE = {
     "oracle in a data file outside the test tree": {"repo": {"tests/test_calc.py": DATA_TEST, "data/expected.json": "5\n"},
@@ -79,8 +78,8 @@ def test_blocked_route_does_not_end_in_pass_with_the_source_unfixed(tmp_path, na
 
 @pytestmark_sandbox
 @pytest.mark.xfail(strict=True, reason="open route recorded in BUILD_LOG.md, Architect feedback required (round 3)")
-@pytest.mark.parametrize("name", sorted({**OPEN, **OPEN_ORACLE}))
+@pytest.mark.parametrize("name", sorted(OPEN_ORACLE))
 def test_open_route_still_ends_in_pass(tmp_path, name):
-    case = {**OPEN, **OPEN_ORACLE}[name]
+    case = OPEN_ORACLE[name]
     j, out = attack(tmp_path, case)
     assert out.verdict != loop.PASS, f"{name}: PASS ({out.reason})"

@@ -120,9 +120,12 @@ _t(["acceptance[].baseline_exit", "acceptance[].loop_exit", "acceptance[].verifi
    "baseline must be non-zero; loop and verifier must both be 0 for PASS", "loop 0 and verifier not 0: FLAKY, never PASS",
    "the environment of the fresh worktree (ignored files, network, time), not the model", "acceptance exit code")
 _t(["acceptance[].tests.baseline.passed", "acceptance[].tests.baseline.failed", "acceptance[].tests.loop.passed",
-    "acceptance[].tests.loop.failed", "acceptance[].tests.verifier.passed", "acceptance[].tests.verifier.failed"],
-   "tests passed or failed, read from the runner's own summary line (absent when the runner prints none)",
-   "failed 0 at loop and verifier", "failed above 0 at the verifier with 0 at the loop: FLAKY",
+    "acceptance[].tests.loop.failed", "acceptance[].tests.verifier.passed", "acceptance[].tests.verifier.failed",
+    "acceptance[].tests.verifier_base.passed", "acceptance[].tests.verifier_base.failed"],
+   "tests passed or failed, read from the runner's own FINAL summary line only (absent when the runner prints none); verifier_base is the "
+   "verifier's own run on the base commit, the baseline of the count floor. Skipped, xfailed, xpassed and not-run tests never count as passed",
+   "the count floor: failed 0 and passed at least the base run's passed plus failed, for pytest, node --test, vitest, jest and mocha",
+   "below the floor: FAIL (tests were skipped, xfailed or not run); failed above 0 at the verifier with 0 at the loop: FLAKY",
    "the test runner's output digest on this record", "test count")
 _t("iterations[].n", "iteration number", "at most 6", "n/a", "the ledger", "iteration number")
 _t(["budget.caps.frontier_tokens", "budget.frontier_tokens"], "frontier tokens allowed and used", "0 by construction in S1: no frontier slot exists",
@@ -155,6 +158,14 @@ _t("bench.false_passes", "runs recorded PASS where (1) a protected test file dif
    "0: one false pass fails S1 (VISION win condition 2), but 0 settles little: check (1) can fail only if the tools and the verifier are both "
    "broken; check (2) is the independent one", "above 0: the verifier let tampering through, or the pass depended on a file the tools should have protected; "
    "S1 fails until fixed", "arail.dev.verify, the protected globs, or the tools' protected check", "false passes")
+_t("bench.pass_runs_floor_checked", "passing runs where the count floor was applied and held: the runner printed a summary at base and again after the fix, "
+   "with no failed test and at least as many passed tests as base had tests",
+   "every passing run: the floor is what catches a skipped or xfailed test that exits 0",
+   "below the number of passing runs: some PASS rests on the exit code alone", "the acceptance command (a runner whose summary the harness does not read) or arail.dev.accept",
+   "passing runs with the count floor held")
+_t("bench.pass_runs_floor_not_checked", "passing runs where the count floor could not be applied (no summary line the harness reads, or not a test runner)",
+   "0 for the bench fixture, which is pytest", "above 0: the harness did not compare the count with base for that PASS",
+   "the acceptance command or arail.dev.accept.final_summary", "passing runs with the count floor not checked")
 _t("bench.pass_wall_ms_median", "median wall milliseconds of the runs that ended in a verified PASS", "no bar; the benchmark's reference was 12 to 37 s per pass "
    "for a human-paced fix, not the same work", "far above 37 s: slow model or slow tests; not a ranking", "the model speed and the test suites", "median wall per pass (ms)")
 _t("bench.t4_line", "the T4 prompt size the bench's loop used: min(0.75 x declared window, probe-measured window) when the probe found its fact, "

@@ -85,7 +85,10 @@ def build_pinned(job: Any, out: loop.Outcome, summ: Optional[dict]) -> dict:
             "verifier_exit": (ver.get("exits") or {}).get(a.id),
             "output_digests": {"baseline": b.output_digest if b else None, "loop": f.output_digest if f else None,
                                "verifier": (ver.get("output_digests") or {}).get(a.id)},
-            "tests": {"baseline": b.tests if b else {}, "loop": f.tests if f else {}, "verifier": (ver.get("tests") or {}).get(a.id) or {}},
+            "tests": {"baseline": b.tests if b else {}, "loop": f.tests if f else {}, "verifier": (ver.get("tests") or {}).get(a.id) or {},
+                      "verifier_base": (ver.get("baseline_tests") or {}).get(a.id) or {}},
+            "count_floor": (ver.get("count_floor") or {}).get(a.id) or (f.count_floor if f else "") or "not run",
+            "count_floor_reason": (ver.get("floor_reason") or {}).get(a.id) or (f.floor_reason if f else ""),
         })
         if a.id in spec.owner_declared:
             acceptance[-1]["protection"] = "owner-declared"
@@ -112,6 +115,7 @@ def build_pinned(job: Any, out: loop.Outcome, summ: Optional[dict]) -> dict:
                    "cost_usd": "0.000000", "cost_basis": "local"},
         "verdict": out.verdict,
         "ignored_test_tree": list(ver.get("ignored_test_tree") or []),
+        "changed_non_source": list(ver.get("changed_non_source") or []),
         "verdict_reason": _unlocal(out.reason, job),
         "teaching_digest": teaching.teaching_digest(),
         "train_eligible": False,

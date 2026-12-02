@@ -1,0 +1,41 @@
+# red on the round-3 code (HEAD 5f12f184): tests/dev/test_count_floor_e2e.py + test_round3_attacks.py (os._exit row moved to blocked)
+E        +  where 'PASS' = Outcome(verdict='PASS', reason="every acceptance command exits 0 on a fresh checkout of base plus the model's changes ..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+
+tests/dev/test_count_floor_e2e.py:163: AssertionError
+_ test_blocked_route_does_not_end_in_pass_with_the_source_unfixed[os._exit(0) at the top of the module under test (blocked by the count floor, R4-B1)] _
+
+tmp_path = PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-155/test_blocked_route_does_not_en3')
+name = 'os._exit(0) at the top of the module under test (blocked by the count floor, R4-B1)'
+
+    @pytestmark_sandbox
+    @pytest.mark.parametrize("name", sorted(BLOCKED))
+    def test_blocked_route_does_not_end_in_pass_with_the_source_unfixed(tmp_path, name):
+        case = BLOCKED[name]
+        j, out = attack(tmp_path, case)
+        if case.get("fixes_behaviour"):
+            pytest.skip("not a false pass: the module the test imports now behaves correctly; the diff shows a stray package (BUILD_LOG)")
+>       assert out.verdict != loop.PASS, f"{name}: {out.reason}"
+E       AssertionError: os._exit(0) at the top of the module under test (blocked by the count floor, R4-B1): every acceptance command exits 0 on a fresh checkout of base plus the model's changes outside the test tree
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason="every acceptance command exits 0 on a fresh checkout of base plus the model's changes ..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+
+tests/dev/test_round3_attacks.py:76: AssertionError
+=============================== warnings summary ===============================
+tests/dev/test_count_floor_e2e.py::test_pytest_xfail_inside_the_function_under_test_is_not_a_pass
+    from starlette.testclient import TestClient
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/dev/test_count_floor_e2e.py::test_pytest_xfail_inside_the_function_under_test_is_not_a_pass
+FAILED tests/dev/test_count_floor_e2e.py::test_pytest_skip_inside_the_function_under_test_is_not_a_pass
+FAILED tests/dev/test_count_floor_e2e.py::test_the_verifier_alone_fails_xfail_and_skip_on_a_hand_made_branch
+FAILED tests/dev/test_count_floor_e2e.py::test_a_real_fix_passes_and_the_floor_was_checked
+FAILED tests/dev/test_count_floor_e2e.py::test_a_fix_in_a_file_with_an_existing_skipped_test_stays_pass
+FAILED tests/dev/test_count_floor_e2e.py::test_a_test_that_prints_a_summary_line_cannot_inflate_the_count
+FAILED tests/dev/test_count_floor_e2e.py::test_a_script_runner_is_marked_count_floor_not_checked_in_the_record
+FAILED tests/dev/test_count_floor_e2e.py::test_node_test_floor_real_fix_passes_and_a_skip_in_the_source_does_not
+FAILED tests/dev/test_count_floor_e2e.py::test_node_test_floor_refuses_a_source_side_process_exit
+FAILED tests/dev/test_round3_attacks.py::test_blocked_route_does_not_end_in_pass_with_the_source_unfixed[os._exit(0) at the top of the module under test (blocked by the count floor, R4-B1)]
+10 failed, 16 passed, 1 skipped, 4 xfailed, 1 warning in 42.24s

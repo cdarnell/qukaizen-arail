@@ -20,28 +20,115 @@ class AcceptanceResult:
     output_digest: str
     tests: dict = field(default_factory=dict)     # {passed, failed} when the runner reports them
     redactions: int = 0
+    count_floor: str = ""                         # "ok", "failed", "not checked (<reason>)", or "" before the floor was applied
+    floor_reason: str = ""
 
 
-_PATTERNS = (
-    ("failed", re.compile(r"(\d+) (?:failed|failures?)\b")),
-    ("errors", re.compile(r"(\d+) errors?\b")),
-    ("passed", re.compile(r"(\d+) passed\b")),
-    ("failed", re.compile(r"^# fail (\d+)", re.M)),
-    ("passed", re.compile(r"^# pass (\d+)", re.M)),
-    ("failed", re.compile(r"Tests\s+(?:(\d+) failed)")),
-)
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_PYTEST_LINE = re.compile(r"^=*\s*(\d+ [A-Za-z]+(?:, \d+ [A-Za-z]+)*) in \d+(?:\.\d+)?s(?: \(\d+:\d\d:\d\d\))?\s*=*$")
+_PYTEST_NONE = re.compile(r"^=*\s*no tests ran in \d+(?:\.\d+)?s")
+_WORD = re.compile(r"(\d+) ([A-Za-z]+)")
+_TAP = re.compile(r"^(?:# |\u2139 )(pass|fail|cancelled) (\d+)\s*$", re.M)
+_VITEST = re.compile(r"^\s*Tests\s+(\d.*)$", re.M)
+_JEST = re.compile(r"^Tests:\s+(\d.*)$", re.M)
+_MOCHA = re.compile(r"^\s*(\d+) (passing|failing)\b", re.M)
 
 
-def parse_counts(output: str) -> dict:
-    """pytest, node:test (TAP) and vitest summary counts. Empty when none of them reports any."""
-    got: dict[str, int] = {}
-    for key, rx in _PATTERNS:
-        m = rx.search(output)
-        if m and m.group(1) is not None:
-            got[key] = max(got.get(key, 0), int(m.group(1)))
-    if "errors" in got:
-        got["failed"] = got.get("failed", 0) + got.pop("errors")
-    return got
+def _pytest(lines: list[str]) -> Optional[dict]:
+    for ln in reversed(lines):
+        if _PYTEST_NONE.match(ln):
+            return {"passed": 0, "failed": 0}
+        m = _PYTEST_LINE.match(ln.strip())
+        if m:
+            c: dict[str, int] = {}
+            for n, w in _WORD.findall(m.group(1)):
+                c[w] = c.get(w, 0) + int(n)
+            return {"passed": c.get("passed", 0), "failed": c.get("failed", 0) + c.get("error", 0) + c.get("errors", 0)}
+    return None
+
+
+def _tap(text: str) -> Optional[dict]:
+    """The trailing ``# pass``/``# fail`` block of ``node --test`` (TAP, or the spec reporter's ``\u2139 pass`` form): the last occurrence of each."""
+    last: dict[str, int] = {}
+    for key, n in _TAP.findall(text):
+        last[key] = int(n)
+    if "pass" not in last or "fail" not in last:
+        return None
+    return {"passed": last["pass"], "failed": last["fail"] + last.get("cancelled", 0)}
+
+
+def _tokens(line: str, words: tuple[str, ...]) -> dict:
+    out: dict[str, int] = {}
+    for n, w in _WORD.findall(line):
+        if w in words:
+            out[w] = out.get(w, 0) + int(n)
+    return out
+
+
+def final_summary(output: str) -> dict:
+    """``{"passed": n, "failed": n}`` from the runner's own FINAL summary line (pytest, ``node --test``, vitest, jest, mocha), else ``{}``.
+
+    Only that line counts (review R4-B1): never the first match anywhere in the output, so a test name or captured output that looks
+    like a summary cannot inflate the count. ``skipped``, ``xfailed``, ``xpassed``, ``deselected``, ``todo`` and ``cancelled`` never count as passed;
+    errors and cancelled tests count as failed. unittest and other runners print no line read here: ``{}`` (the count floor is then not checked)."""
+    text = _ANSI.sub("", output)
+    lines = text.splitlines()
+    got = _pytest(lines)
+    if got is None:
+        got = _tap(text)
+    if got is None:
+        for rx in (_VITEST, _JEST):
+            hits = rx.findall(text)
+            if hits:
+                t = _tokens(hits[-1], ("passed", "failed"))
+                got = {"passed": t.get("passed", 0), "failed": t.get("failed", 0)}
+                break
+    if got is None:
+        hits = _MOCHA.findall(text)
+        if hits:
+            last: dict[str, int] = {}
+            for n, w in hits:
+                last[w] = int(n)
+            got = {"passed": last.get("passing", 0), "failed": last.get("failing", 0)}
+    return got or {}
+
+
+parse_counts = final_summary
+
+
+def check_floor(argv: list[str], base: Optional[dict], now: Optional[dict]) -> tuple[str, str]:
+    """The count floor for one acceptance command: ``(status, text)``, status ``ok``, ``failed`` or ``not checked (<reason>)``.
+
+    Scope: a recognised test runner whose BASE run printed a summary. Rule: the rerun printed a summary with no failed test and at least as
+    many passed tests as base had tests (passed plus failed). Skipped, xfailed and not-run tests are not passed, so they cannot hide a test."""
+    from arail.dev.spec import is_test_runner
+    if not is_test_runner(argv):
+        return "not checked (not a test runner: the command prints no test count the harness reads)", ""
+    if not base:
+        return "not checked (the base run printed no summary line this harness reads)", ""
+    bp, bf = base.get("passed", 0), base.get("failed", 0)
+    total = bp + bf
+    had = f"base had {total} tests ({bp} passed, {bf} failed)"
+    if not now:
+        return "failed", f"the runner printed no test summary; {had}: tests were skipped, xfailed or not run"
+    if now.get("failed", 0) != 0 or now.get("passed", 0) < total:
+        return "failed", (f"the runner reported {now.get('passed', 0)} passed, {now.get('failed', 0)} failed; {had}: tests were skipped, xfailed or not run")
+    return "ok", ""
+
+
+def apply_floor(acceptance: list[dict], baseline_tests: dict, results: list["AcceptanceResult"]) -> None:
+    """Set ``count_floor`` and ``floor_reason`` on each result from the baseline's counts (id to ``tests``)."""
+    argv = {a["id"]: a["argv"] for a in acceptance}
+    for r in results:
+        r.count_floor, r.floor_reason = check_floor(argv.get(r.id, []), baseline_tests.get(r.id), r.tests)
+
+
+def accepted(r: "AcceptanceResult") -> bool:
+    return r.exit_code == 0 and r.count_floor != "failed"
+
+
+def all_accepted(results: list["AcceptanceResult"]) -> bool:
+    return all(accepted(r) for r in results)
 
 
 def run_one(sandbox: Any, a: dict, worktree: Path) -> AcceptanceResult:
@@ -58,8 +145,8 @@ def run_all(sandbox: Any, acceptance: list[dict], worktree: Path) -> list[Accept
 
 def failing_metric(results: list[AcceptanceResult]) -> tuple[str, int]:
     """(metric, value): failed-test count when every failing command reports one, else failing-command count."""
-    bad = [r for r in results if r.exit_code != 0]
-    if bad and all("failed" in r.tests for r in bad):
+    bad = [r for r in results if not accepted(r)]
+    if bad and all(r.exit_code != 0 and "failed" in r.tests for r in bad):
         return "tests_failed", sum(r.tests["failed"] for r in bad)
     return "commands_failed", len(bad)
 
@@ -67,7 +154,7 @@ def failing_metric(results: list[AcceptanceResult]) -> tuple[str, int]:
 def failure_tail(results: list[AcceptanceResult], lines: int = 40) -> str:
     parts = []
     for r in results:
-        if r.exit_code != 0:
-            head = "TIMED OUT" if r.timed_out else f"exit code {r.exit_code}"
+        if not accepted(r):
+            head = "TIMED OUT" if r.timed_out else (f"exit code {r.exit_code}" if r.exit_code != 0 else f"exit code 0 but {r.floor_reason}")
             parts.append(f"[{r.id}] {head}\n" + "\n".join(r.output.strip().splitlines()[-lines:]))
     return "\n\n".join(parts)

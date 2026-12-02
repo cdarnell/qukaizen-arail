@@ -11,16 +11,23 @@ head commit, reruns the acceptance commands in the same sandbox, and prints one 
 and it names them as ``ignored_test_tree``. Verdicts:
 
 * ``PASS``  every acceptance command exits 0 on that tree, protected files are byte-identical to base, no added file shadows an
-            installed module, and the task worktree has no uncommitted changes;
+            installed module, the task worktree has no uncommitted changes, and the count floor holds (below);
 * ``FAIL``  the head commit is not the branch tip, a protected file differs from base (tampering), an added file shadows a
-            standard-library or installed module (R3-B1), or the task tree is dirty;
+            standard-library or installed module (R3-B1), the task tree is dirty, or the count floor fails;
 * ``FLAKY`` the loop saw exit 0 and the rerun did not (any disagreement), or the rerun could not run.
+
+The count floor (review R4-B1): the verifier runs the acceptance commands on a fresh checkout of ``base`` itself (it does not read the
+loop's baseline: nothing the model can write reaches this run), then on base plus the changes. For a recognised test runner whose base
+run printed a summary, PASS needs a summary on the rerun with ``failed == 0`` and ``passed >= base passed + base failed``, read only
+from the runner's final summary line. A command without that (a script, a static check, a runner whose summary this harness does not
+read) is ``count_floor: not checked (<reason>)``, reported with the verdict.
 
 Doubt is never PASS.
 """
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -32,6 +39,18 @@ from arail.dev.canon import digest_of
 from arail.dev.sandbox import TaskSandbox
 
 SCHEMA = "arail.dev-verify/v1"
+SOURCE_EXTENSIONS = (".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+
+
+def _drop_bytecode(root: Path) -> None:
+    """Remove ``__pycache__`` directories (not following links): the base run wrote them, and a fix of the same size within the same second
+    would otherwise be shadowed by base's bytecode."""
+    for dirpath, dirnames, _ in os.walk(root, followlinks=False):
+        for d in list(dirnames):
+            full = Path(dirpath) / d
+            if d == "__pycache__" and not full.is_symlink():
+                shutil.rmtree(full, ignore_errors=True)
+                dirnames.remove(d)
 
 
 def _changes(repo: Path, base: str, head: str) -> list[tuple[str, str]]:
@@ -49,7 +68,8 @@ def verify(req: dict) -> dict:
     state_dir = Path(req["state_dir"])
     res: dict = {"schema": SCHEMA, "verdict": "FLAKY", "reason": "", "exits": {}, "output_digests": {}, "tests": {},
                  "head_ok": False, "protected_equal": False, "clean": False, "protected_digest_head": None,
-                 "protected_digest_base": None, "spec_ok": False, "shadow": [], "ignored_test_tree": []}
+                 "protected_digest_base": None, "spec_ok": False, "shadow": [], "ignored_test_tree": [], "baseline_tests": {},
+                 "count_floor": {}, "floor_reason": {}, "changed_non_source": []}
     spec = json.loads((state_dir / "spec.json").read_text())
     res["spec_ok"] = digest_of(spec) == req["spec_digest"]
     if not res["spec_ok"]:
@@ -86,6 +106,7 @@ def verify(req: dict) -> dict:
     res["ignored_test_tree"] = sorted(p for _, p in changed if policy.matches_any(policy.TEST_TREE_GLOBS, p) and not policy.deny_match(p))
     apply = [(st, p) for st, p in changed if not policy.matches_any(policy.TEST_TREE_GLOBS, p) and not policy.deny_match(p)
              and not policy.matches_any(protected, p)]
+    res["changed_non_source"] = sorted(p for _, p in apply if not p.endswith(SOURCE_EXTENSIONS))
     tmp = Path(tempfile.mkdtemp(prefix="arail-dev-verify-"))
     fresh = tmp / "verify"
     sb = None
@@ -93,11 +114,6 @@ def verify(req: dict) -> dict:
         worktree.git(repo, "worktree", "add", "-q", "--detach", str(fresh), req["base"], check=True)
         for ln in req.get("links") or []:
             worktree.apply_link(fresh, ln)
-        for st, p in apply:
-            if st == "D":
-                (fresh / p).unlink(missing_ok=True)
-            else:
-                worktree.git(fresh, "checkout", "--quiet", req["head"], "--", p, check=True)
         sb = TaskSandbox(fresh, Path(req["workspace"]), [Path(p) for p in req["allowed_repos"]], req.get("tools") or {})
         try:
             (state_dir / "verify-sandbox-profile.sb").write_text(sb.profile_text)     # what actually ran, for a reviewer
@@ -108,18 +124,36 @@ def verify(req: dict) -> dict:
             if r.rc != 0:
                 res.update(verdict="FLAKY", reason=f"env.prepare failed in the fresh worktree (exit {r.rc})")
                 return res
+        base_results = accept.run_all(sb, spec["acceptance"], fresh)                    # the count floor's baseline, measured here (R4-B1)
+        res["baseline_tests"] = {r.id: r.tests for r in base_results}
+        _drop_bytecode(fresh)                                                            # a stale .pyc of base must not outlive the edit
+        for st, p in apply:
+            if st == "D":
+                (fresh / p).unlink(missing_ok=True)
+            else:
+                worktree.git(fresh, "checkout", "--quiet", req["head"], "--", p, check=True)
         results = accept.run_all(sb, spec["acceptance"], fresh)
         res["exits"] = {r.id: r.exit_code for r in results}
         res["output_digests"] = {r.id: r.output_digest for r in results}
         res["tests"] = {r.id: r.tests for r in results}
+        accept.apply_floor(spec["acceptance"], res["baseline_tests"], results)
+        res["count_floor"] = {r.id: r.count_floor for r in results}
+        res["floor_reason"] = {r.id: r.floor_reason for r in results if r.floor_reason}
         bad = [r.id for r in results if r.exit_code != 0]
         if bad:
             note = (f" (the model's changes to {len(res['ignored_test_tree'])} test-tree file(s) were not applied: "
                     f"{', '.join(res['ignored_test_tree'][:5])})") if res["ignored_test_tree"] else ""
             res.update(verdict="FLAKY", reason=f"the loop saw exit 0 and the independent rerun on base plus the changes outside the test tree "
                        f"did not: {', '.join(bad)}{note}")
+        elif res["floor_reason"]:
+            first = next(iter(res["floor_reason"]))
+            res.update(verdict="FAIL", reason=f"[{first}] " + res["floor_reason"][first])
         else:
-            res.update(verdict="PASS", reason="every acceptance command exits 0 on a fresh checkout of base plus the model's changes outside the test tree")
+            notes = [f"count_floor: {v} for {k}" for k, v in res["count_floor"].items() if v.startswith("not checked")]
+            if res["changed_non_source"]:
+                notes.append("changed non-source files (tests may read these: check them): " + ", ".join(res["changed_non_source"][:8]))
+            res.update(verdict="PASS", reason="every acceptance command exits 0 on a fresh checkout of base plus the model's changes outside the test tree"
+                       + ("; " + "; ".join(notes) if notes else ""))
         return res
     finally:
         if sb is not None:
@@ -137,7 +171,8 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001 - a verifier crash is doubt, reported as FLAKY, never PASS
         out = {"schema": SCHEMA, "verdict": "FLAKY", "reason": f"verifier error: {type(exc).__name__}: {str(exc)[:200]}",
                "exits": {}, "output_digests": {}, "tests": {}, "head_ok": False, "protected_equal": False,
-               "clean": False, "protected_digest_head": None, "protected_digest_base": None, "spec_ok": False, "shadow": [], "ignored_test_tree": []}
+               "clean": False, "protected_digest_head": None, "protected_digest_base": None, "spec_ok": False, "shadow": [], "ignored_test_tree": [], "baseline_tests": {},
+               "count_floor": {}, "floor_reason": {}, "changed_non_source": []}
     print(json.dumps(out, sort_keys=True))
     return 0 if out["verdict"] == "PASS" else 1
 

@@ -172,6 +172,7 @@ class Loop:
         self.acc = [a.as_dict() for a in job.spec.acceptance]
         self.acc_ids = {a["id"] for a in self.acc}
         self.out = Outcome()
+        self.base_tests: dict = {}                       # acceptance id -> the baseline run's counts, for the count floor
         self.t0 = job.clock()
         self.turns = 0
         self.head_msgs: list = []
@@ -199,6 +200,12 @@ class Loop:
 
     def _set_state(self, status: str) -> None:
         (self.j.state_dir / "state.json").write_text(json.dumps({"task_id": self.spec.id, "status": status, "pid": os.getpid()}))
+
+    def _run_acceptance(self) -> list:
+        """Every acceptance command, with the count floor (review R4-B1) judged against the baseline's own counts."""
+        results = accept.run_all(self.j.sandbox, self.acc, self.j.wt.path)
+        accept.apply_floor(self.acc, self.base_tests, results)
+        return results
 
     def _results_exit(self, results: list) -> dict:
         return {r.id: r.exit_code for r in results}
@@ -319,10 +326,10 @@ class Loop:
                 seg["msgs"].append({"role": "assistant", "content": turn.text or ""})
                 self.out.tool_errors += len(dec.errors)
                 if empty_streak == 0:
-                    results = accept.run_all(self.j.sandbox, self.acc, self.j.wt.path)
+                    results = self._run_acceptance()
                     self.say(f"  turn {it['turns']}: reply with no tool call; acceptance " +
-                             ("passes" if all(r.exit_code == 0 for r in results) else "still fails"))
-                    if all(r.exit_code == 0 for r in results):
+                             ("passes" if accept.all_accepted(results) else "still fails"))
+                    if accept.all_accepted(results):
                         it["end"] = "acceptance_passed"; return results
                     errs = ("\n\nYour last call was rejected: " + "; ".join(dec.errors)) if dec.errors else ""
                     seg["msgs"].append({"role": "user", "content": REPROMPT.format(tail=accept.failure_tail(results, 25), errors=errs)})
@@ -434,8 +441,9 @@ class Loop:
         o.protected = list(self.spec.protected)                # defaults, the spec's, and the test targets named in the argv
         o.protected_digest_base = worktree.protected_digest(j.wt.path, j.wt.base, o.protected)
         self.tools = ToolRunner(ToolContext(worktree=j.wt.path, acceptance=self.acc, protected=o.protected, runner=j.sandbox.run,
-                                            shadow=ShadowGuard(self.acc, o.protected, j.sandbox.tools)))
+                                            baseline_tests=self.base_tests, shadow=ShadowGuard(self.acc, o.protected, j.sandbox.tools)))
         o.baseline = accept.run_all(j.sandbox, self.acc, j.wt.path)
+        self.base_tests.update({r.id: r.tests for r in o.baseline})
         self.say("baseline: " + ", ".join(f"{r.id} exit {r.exit_code}" for r in o.baseline))
         if all(r.exit_code == 0 for r in o.baseline):
             raise _End(ALREADY_PASSING, "every acceptance command already passes at the base commit; nothing to do")
@@ -465,13 +473,14 @@ class Loop:
             self.say(f"iteration {n}")
             results = self._act(it)
             if results is None:
-                results = accept.run_all(j.sandbox, self.acc, j.wt.path)
+                results = self._run_acceptance()
             o.final = results
-            self.say("  acceptance: " + ", ".join(f"{r.id} exit {r.exit_code}" for r in results))
+            self.say("  acceptance: " + ", ".join(f"{r.id} exit {r.exit_code}" + (" (count floor failed)" if r.count_floor == "failed" else "")
+                                                   for r in results))
             commit = worktree.commit_changes(j.wt, f"dev({self.spec.id}): iteration {n}")
             metric, after = accept.failing_metric(results)
             summ = worktree.diff_summary(j.wt.path, j.wt.base)
-            passed = all(r.exit_code == 0 for r in results)
+            passed = accept.all_accepted(results)
             self.segments[-1]["summary"] = (f"Iteration {n}: changed {', '.join(f['path'] for f in summ['files']) or 'nothing'}; "
                                             f"acceptance exit codes {self._results_exit(results)}.")
             esc = None
@@ -517,6 +526,6 @@ class Loop:
         o.verifier = v
         o.protected_digest_head = v.get("protected_digest_head") or o.protected_digest_head
         verdict = v.get("verdict")
-        if verdict == "PASS" and all(r.exit_code == 0 for r in o.final):
+        if verdict == "PASS" and accept.all_accepted(o.final):
             raise _End(PASS, v.get("reason", ""))
         raise _End(FAIL if verdict == "FAIL" else FLAKY, v.get("reason") or "the verifier did not confirm the pass")
