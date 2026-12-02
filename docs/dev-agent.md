@@ -45,7 +45,7 @@ Setup, once (all under `lab/data/dev/`, git-ignored):
       usable_context: 32768             # declared; the probe measures what the server really gives
   ```
 
-  The loader refuses the `frontier` tier, any backend but those two, and any non-loopback endpoint.
+  The loader refuses the `frontier` tier, any backend but those two, and any endpoint that is not exactly `http(s)://localhost|127.0.0.1|[::1][:port][/path]` (no userinfo, backslash, query, fragment or space: two URL parsers read such a string as two hosts, QA-M1). The loader also asks the HTTP client's own parser for the host and refuses unless that is loopback.
 * `repos.yaml` (optional): the repo allowlist (`name`, `path`, `product`, `remote`, `commands`, `tools`). Absent, the
   one entry is this checkout, which means a worktree allowlists itself; `./arailctl dev status` prints the effective
   allowlist and says whether it is the default. `qukaizen-pipeline` is refused by a code constant whatever the file says.

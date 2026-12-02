@@ -195,7 +195,6 @@ def test_qa_h2_cc_runs_inside_the_sandbox(tmp_path):
 DIFFERENTIAL = "http://evil.example\\@127.0.0.1:11434/v1"
 
 
-@pytest.mark.xfail(strict=True, reason="QA-M1: a backslash endpoint passes the loopback rule but requests connects to the other host")
 def test_qa_m1_the_slot_loader_refuses_an_endpoint_whose_real_host_is_not_loopback():
     with pytest.raises(SlotError):
         _parse_entry("local-small", {"backend": "ollama_native", "endpoint": DIFFERENTIAL, "model": "m", "usable_context": 4096})

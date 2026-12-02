@@ -13,12 +13,21 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
+import re
 from urllib.parse import urlparse
 
 SCHEMA = "arail.dev-slots/v1"
 S1_TIERS = ("local-small", "local-code")
 S1_BACKENDS = ("ollama_native", "openai_compat")
 _LOOPBACK = {"localhost", "127.0.0.1", "::1", "[::1]"}
+# QA-M1: one strict shape, so two URL parsers cannot read two hosts. No userinfo, backslash, query, fragment, space or control character.
+_ENDPOINT = re.compile(r"\Ahttps?://(?P<host>localhost|127\.0\.0\.1|\[::1\])(?::(?P<port>[0-9]{1,5}))?(?P<path>(?:/[A-Za-z0-9._~%-]*)*)\Z")
+
+
+def _client_host(endpoint: str) -> str:
+    """The host the HTTP client (urllib3, under ``requests``) will connect to, lower-cased and without brackets."""
+    from urllib3.util import parse_url
+    return (parse_url(endpoint).host or "").lower().strip("[]")
 
 
 class SlotError(ValueError):
@@ -72,6 +81,11 @@ def _parse_entry(tier: str, raw: dict) -> Slot:
     host = (urlparse(endpoint).hostname or "").lower()
     if host not in _LOOPBACK and f"[{host}]" not in _LOOPBACK:
         raise SlotError(f"slots.{tier}.endpoint: {endpoint!r} is not a loopback address (S1 is local only)")
+    if not _ENDPOINT.match(endpoint):
+        raise SlotError(f"slots.{tier}.endpoint: {endpoint!r} is not of the form http://127.0.0.1:<port>/<path> (host localhost, 127.0.0.1 or "
+                        "[::1]; no userinfo, backslash, query, fragment or space: parsers disagree on those, and S1 is local only)")
+    if _client_host(endpoint) not in {h.strip("[]") for h in _LOOPBACK}:
+        raise SlotError(f"slots.{tier}.endpoint: the HTTP client would connect to {_client_host(endpoint)!r}, not a loopback address")
     model = str(raw.get("model") or "")
     if not model:
         raise SlotError(f"slots.{tier}.model: required")
