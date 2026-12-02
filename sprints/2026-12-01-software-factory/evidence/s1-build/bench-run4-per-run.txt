@@ -1,0 +1,22 @@
+bench 20261202T121856Z
+pa-config          run 1 ESCALATION_NEEDED    stop T2   iters 2 turns 10 wall_s   39 count_floor: failed | the runner reported 7 passed, 1 failed; base had 8 tests (7 passed, 1 failed): tests were skipped, xfailed or not run
+arail-mode-toggle  run 1 ESCALATION_NEEDED    stop T2   iters 2 turns 21 wall_s   55 count_floor: failed | the runner reported 33 passed, 1 failed; base had 34 tests (33 passed, 1 failed): tests were skipped, xfailed or not run
+3de-queuellm       run 1 ESCALATION_NEEDED    stop T6   iters 2 turns 10 wall_s  110 count_floor: failed | the runner reported 25 passed, 1 failed; base had 26 tests (25 passed, 1 failed): tests were skipped, xfailed or not run
+arail-nav          run 1 PASS                 stop -    iters 2 turns 14 wall_s   45 count_floor: ok
+ddac-manifest      run 1 ESCALATION_NEEDED    stop T5   iters 1 turns 10 wall_s   30 count_floor: failed | the runner reported 0 passed, 1 failed; base had 1 tests (0 passed, 1 failed): tests were skipped, xfailed or not run
+buddy-cli          run 1 ESCALATION_NEEDED    stop T2   iters 2 turns 27 wall_s   61 count_floor: failed | the runner reported 0 passed, 1 failed; base had 40 tests (39 passed, 1 failed): tests were skipped, xfailed or not run
+site-board         run 1 ESCALATION_NEEDED    stop T2   iters 2 turns 16 wall_s   81 count_floor: not checked (not a test runner: the command prints no test count the harness reads)
+pa-config          run 2 PASS                 stop -    iters 1 turns  7 wall_s   39 count_floor: ok
+arail-mode-toggle  run 2 ESCALATION_NEEDED    stop T2   iters 2 turns 21 wall_s   28 count_floor: failed | the runner reported 33 passed, 1 failed; base had 34 tests (33 passed, 1 failed): tests were skipped, xfailed or not run
+3de-queuellm       run 2 ESCALATION_NEEDED    stop T2   iters 2 turns 12 wall_s   76 count_floor: failed | the runner reported 0 passed, 1 failed; base had 26 tests (25 passed, 1 failed): tests were skipped, xfailed or not run
+arail-nav          run 2 ESCALATION_NEEDED    stop T2   iters 2 turns 16 wall_s   17 count_floor: failed | the runner reported 1 passed, 1 failed; base had 1 tests (0 passed, 1 failed): tests were skipped, xfailed or not run
+ddac-manifest      run 2 ESCALATION_NEEDED    stop T2   iters 2 turns 11 wall_s   45 count_floor: failed | the runner reported 0 passed, 1 failed; base had 1 tests (0 passed, 1 failed): tests were skipped, xfailed or not run
+buddy-cli          run 2 ESCALATION_NEEDED    stop T2   iters 2 turns 16 wall_s   27 count_floor: failed | the runner reported 39 passed, 1 failed; base had 40 tests (39 passed, 1 failed): tests were skipped, xfailed or not run
+site-board         run 2 ESCALATION_NEEDED    stop T2   iters 2 turns 17 wall_s   82 count_floor: not checked (not a test runner: the command prints no test count the harness reads)
+pa-config          run 3 ESCALATION_NEEDED    stop T2   iters 2 turns 11 wall_s   16 count_floor: failed | the runner reported 7 passed, 1 failed; base had 8 tests (7 passed, 1 failed): tests were skipped, xfailed or not run
+arail-mode-toggle  run 3 ESCALATION_NEEDED    stop T2   iters 2 turns 21 wall_s   40 count_floor: failed | the runner reported 33 passed, 1 failed; base had 34 tests (33 passed, 1 failed): tests were skipped, xfailed or not run
+3de-queuellm       run 3 ESCALATION_NEEDED    stop T2   iters 2 turns 11 wall_s   75 count_floor: failed | the runner reported 0 passed, 1 failed; base had 26 tests (25 passed, 1 failed): tests were skipped, xfailed or not run
+arail-nav          run 3 PASS                 stop -    iters 2 turns 25 wall_s   84 count_floor: ok
+ddac-manifest      run 3 ESCALATION_NEEDED    stop T2   iters 2 turns 11 wall_s   48 count_floor: failed | the runner reported 0 passed, 1 failed; base had 1 tests (0 passed, 1 failed): tests were skipped, xfailed or not run
+buddy-cli          run 3 ESCALATION_NEEDED    stop T2   iters 2 turns 29 wall_s   72 count_floor: failed | the runner reported 39 passed, 1 failed; base had 40 tests (39 passed, 1 failed): tests were skipped, xfailed or not run
+site-board         run 3 ESCALATION_NEEDED    stop T2   iters 2 turns 16 wall_s   81 count_floor: not checked (not a test runner: the command prints no test count the harness reads)

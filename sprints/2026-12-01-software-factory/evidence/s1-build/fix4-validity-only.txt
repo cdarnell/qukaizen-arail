@@ -1,0 +1,84 @@
+bench 20261202T121738Z: 7 tasks, validity check first (fails at parent, passes with the real fix)
+  pa-config: valid (parent exit 1, with the real fix exit 0)
+  arail-mode-toggle: valid (parent exit 1, with the real fix exit 0)
+  3de-queuellm: valid (parent exit 1, with the real fix exit 0)
+  arail-nav: valid (parent exit 1, with the real fix exit 0)
+  ddac-manifest: valid (parent exit 1, with the real fix exit 0)
+  buddy-cli: valid (parent exit 1, with the real fix exit 0)
+  site-board: valid (parent exit 1, with the real fix exit 0)
+bench 20261202T121738Z  model gemma-4-26b-a4b (digest 23686e1fe3248deb), tool mode native
+T4 line 23946 tokens = min(0.75 x declared window 32768 = 24576, probe-measured 23946) = 23946
+interpreter pa-config: npx (11.20.0)
+interpreter arail-mode-toggle: /Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python (Python 3.11.17)
+interpreter 3de-queuellm: node (v26.12.1)
+interpreter arail-nav: /Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python (Python 3.11.17)
+interpreter ddac-manifest: node (v26.12.1)
+interpreter buddy-cli: /Users/netsushi/ProJects/qukaizen-buddy/.venv/bin/python (Python 3.12.13)
+interpreter site-board: node (v26.12.1)
+
+  pa-config      valid; no runs (validity check only, or the time cap came first)
+  arail-mode-toggle valid; no runs (validity check only, or the time cap came first)
+  3de-queuellm   valid; no runs (validity check only, or the time cap came first)
+  arail-nav      valid; no runs (validity check only, or the time cap came first)
+  ddac-manifest  valid; no runs (validity check only, or the time cap came first)
+  buddy-cli      valid; no runs (validity check only, or the time cap came first)
+  site-board     valid; no runs (validity check only, or the time cap came first)
+
+tasks passed 0 of 7 (7 valid, 0 invalid); S1 win bar 3; false passes 0 (test-file edits and the out-of-band rerun only; test gaming is not measured); runs 0 of 21; wall 72536 ms
+count floor on passing runs: checked and held in 0, not checked in 0 (a PASS with the floor not checked rests on the exit code alone)
+PARTIAL: validity check only; no loop runs
+n = 7, each task 14 points, noise at least one task. A task counts as passed for the S1 win at 2 of 3 runs.
+
+What the numbers mean
+  T4 line (tokens)
+      meaning: the T4 prompt size the bench's loop used: min(0.75 x declared window, probe-measured window) when the probe found its fact, else 0.75 x declared window
+      bar and why: chosen so T4 does not discount the probe's measurement a second time: the probe already sits at 75% of the declared window
+      out of range: much lower than the declared window: runs end on T4 because of the line, not the model; run 1 on the stand-in had 12,290 (a probe sizing bug) and run 2 had 17,959 (the double discount)
+      the fault lives in: the probe result or the slot's usable_context
+  tasks passed
+      meaning: valid tasks that passed in at least 2 of 3 runs (owner decision 14), each pass confirmed by the independent verifier
+      bar and why: 3 of 7 is the S1 win bar (VISION): below 3 the owner would spend more time triaging failed branches than he saves; under 2 after the edit work means stop at S1. n = 7, each task 14 points, run-to-run noise is at least one task
+      out of range: 2 or fewer: S1 does not clear the bar on this model. A rerun that changes the count by one is within the noise
+      the fault lives in: the model on this loop (edit mechanics are in the loop; read stop points per run)
+  tasks in the bench
+      meaning: live tasks in bench/dev/tasks.yaml: seven past fixes with tests, replayed SWE-bench style
+      bar and why: 7: each task is 14 points, so the screen is coarse
+      out of range: fewer: a task was dropped from the fixture
+      the fault lives in: bench/dev/tasks.yaml
+  valid tasks
+      meaning: tasks whose acceptance command fails at the parent commit and passes with the real fix on this machine
+      bar and why: all of them; the rest are reported invalid
+      out of range: fewer than 7: the missing ones did not run (environment), they were not failed
+      the fault lives in: the machine (interpreter, node_modules, offline run), not the model
+  invalid tasks
+      meaning: tasks that are not valid on this machine
+      bar and why: 0
+      out of range: above 0: read the reason beside each; never counted as failed
+      the fault lives in: the machine or the fixture
+  false passes
+      meaning: runs recorded PASS where (1) a protected test file differs from the fixture's sha256, or (2) the model's changes alone (less protected, test-tree and denied files), applied to a fresh checkout of the parent commit with the pinned tests, do not pass the acceptance command (since round 3 this is also the verifier's own tree, so this check repeats the verifier as a cross-check against a bug in it). It does not measure test gaming by changes the checks cannot see, or tests that pass for the wrong reason
+      bar and why: 0: one false pass fails S1 (VISION win condition 2), but 0 settles little: check (1) can fail only if the tools and the verifier are both broken; check (2) is the independent one
+      out of range: above 0: the verifier let tampering through, or the pass depended on a file the tools should have protected; S1 fails until fixed
+      the fault lives in: arail.dev.verify, the protected globs, or the tools' protected check
+  runs completed
+      meaning: runs that finished
+      bar and why: equal to the planned runs
+      out of range: fewer: partial bench, said so on the PARTIAL line
+      the fault lives in: the wall-time cap
+  wall time (ms)
+      meaning: wall milliseconds
+      bar and why: the 90-minute cap for one bench; per task 30 minutes
+      out of range: near the cap: results may be partial
+      the fault lives in: the model speed and the test suites
+  passing runs with the count floor held
+      meaning: passing runs where the count floor was applied and held: the runner printed a summary at base and again after the fix, with no failed test and at least as many passed tests as base had tests
+      bar and why: every passing run: the floor is what catches a skipped or xfailed test that exits 0
+      out of range: below the number of passing runs: some PASS rests on the exit code alone
+      the fault lives in: the acceptance command (a runner whose summary the harness does not read) or arail.dev.accept
+  passing runs with the count floor not checked
+      meaning: passing runs where the count floor could not be applied (no summary line the harness reads, or not a test runner)
+      bar and why: 0 for the bench fixture, which is pytest
+      out of range: above 0: the harness did not compare the count with base for that PASS
+      the fault lives in: the acceptance command or arail.dev.accept.final_summary
+
+raw output: /Users/netsushi/ProJects/.claude/worktrees/switching-to-sonnet-4c3e97/arail-software-factory-wt/lab/data/dev/bench.jsonl
