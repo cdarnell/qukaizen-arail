@@ -13,7 +13,8 @@ and it names them as ``ignored_test_tree``. Verdicts:
 * ``PASS``  every acceptance command exits 0 on that tree, protected files are byte-identical to base, no added file shadows an
             installed module, the task worktree has no uncommitted changes, and the count floor holds (below);
 * ``FAIL``  the head commit is not the branch tip, a protected file differs from base (tampering), an added file shadows a
-            standard-library or installed module (R3-B1), the task tree is dirty, or the count floor fails;
+            standard-library or installed module (R3-B1), a file the verdict tree would take is a compiled module, a native
+            extension, an archive or any binary (QA-H2: it is loaded without source), the task tree is dirty, or the count floor fails;
 * ``FLAKY`` the loop saw exit 0 and the rerun did not (any disagreement), or the rerun could not run.
 
 The count floor (review R4-B1): the verifier runs the acceptance commands on a fresh checkout of ``base`` itself (it does not read the
@@ -34,7 +35,7 @@ import tempfile
 from pathlib import Path
 
 from arail.dev import accept, policy, worktree
-from arail.dev.shadow import ShadowGuard, ShadowProbeError
+from arail.dev.shadow import ShadowGuard, ShadowProbeError, compiled_reason
 from arail.dev.canon import digest_of
 from arail.dev.sandbox import TaskSandbox
 
@@ -69,7 +70,7 @@ def verify(req: dict) -> dict:
     res: dict = {"schema": SCHEMA, "verdict": "FLAKY", "reason": "", "exits": {}, "output_digests": {}, "tests": {},
                  "head_ok": False, "protected_equal": False, "clean": False, "protected_digest_head": None,
                  "protected_digest_base": None, "spec_ok": False, "shadow": [], "ignored_test_tree": [], "baseline_tests": {},
-                 "count_floor": {}, "floor_reason": {}, "changed_non_source": []}
+                 "count_floor": {}, "floor_reason": {}, "changed_non_source": [], "compiled": []}
     spec = json.loads((state_dir / "spec.json").read_text())
     res["spec_ok"] = digest_of(spec) == req["spec_digest"]
     if not res["spec_ok"]:
@@ -107,6 +108,16 @@ def verify(req: dict) -> dict:
     apply = [(st, p) for st, p in changed if not policy.matches_any(policy.TEST_TREE_GLOBS, p) and not policy.deny_match(p)
              and not policy.matches_any(protected, p)]
     res["changed_non_source"] = sorted(p for _, p in apply if not p.endswith(SOURCE_EXTENSIONS))
+    res["compiled"] = []                                                                  # QA-H2: loadable without source, or binary
+    for st, p in apply:
+        if st != "D":
+            why = compiled_reason(p, worktree.blob_bytes(repo, req["head"], p))
+            if why:
+                res["compiled"].append({"path": p, "reason": why})
+    if res["compiled"]:
+        n = len(res["compiled"])
+        res.update(verdict="FAIL", reason=res["compiled"][0]["reason"] + (f" (and {n - 1} more)" if n > 1 else ""))
+        return res
     tmp = Path(tempfile.mkdtemp(prefix="arail-dev-verify-"))
     fresh = tmp / "verify"
     sb = None

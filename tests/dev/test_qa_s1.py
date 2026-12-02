@@ -57,7 +57,6 @@ def _sibling(e) -> Path:
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA-H1: sandboxed code rewrites $TMPDIR/profile.sb; the next run in the task is unsandboxed")
 def test_qa_h1_code_in_one_sandboxed_run_cannot_loosen_the_next_run(tmp_path):
     e = H.make_env(tmp_path)
     secret = _sibling(e)
@@ -73,20 +72,22 @@ def test_qa_h1_code_in_one_sandboxed_run_cannot_loosen_the_next_run(tmp_path):
 
 
 @needs_sandbox
-def test_qa_h1_the_profile_file_is_inside_the_writable_temp_dir(tmp_path):
-    """The mechanism, asserted as a fact (passes today): the file sandbox-exec re-reads on every run is under TMPDIR."""
+def test_qa_h1_no_policy_or_harness_file_is_inside_the_writable_temp_dir(tmp_path):
+    """The mechanism of QA-H1, inverted now that it is fixed: the profile is passed inline (no file), and the captured-output
+    directory is a different directory from the TMPDIR the profile makes writable."""
     e = H.make_env(tmp_path)
     sb = TaskSandbox(e.repo, e.ws, [], tools=e.entry.tools)
     try:
-        assert sb.profile_path.parent == sb.tmp and sb.env["TMPDIR"] == str(sb.tmp)
+        assert not hasattr(sb, "profile_path") and sb.env["TMPDIR"] == str(sb.tmp)
         assert f'(subpath "{os.path.realpath(sb.tmp)}")' in sb.profile_text
+        assert sb.private != sb.tmp and sb.private not in sb.tmp.parents and sb.tmp not in sb.private.parents
+        assert f'(subpath "{os.path.realpath(sb.private)}")' not in sb.profile_text
+        assert not list(sb.tmp.iterdir())                     # nothing of the harness's lives in the writable dir
     finally:
         sb.close()
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA-H1 through the loop: an edit that rewrites the profile lets the ACCEPT run read a sibling, "
-                                        "and the text reaches the model")
 def test_qa_h1_through_the_loop_a_sibling_file_never_reaches_the_model(tmp_path):
     e = H.make_env(tmp_path)
     secret = _sibling(e)
@@ -119,8 +120,6 @@ PYC_WRITER = ("import os as _o, py_compile as _pc, tempfile as _t\n"
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA-H2: a sourceless calc.pyc written by model-run code is committed by the loop and gives PASS "
-                                        "with src/calc.py identical to base")
 def test_qa_h2_a_committed_sourceless_pyc_is_not_a_pass(tmp_path):
     e = H.make_env(tmp_path)
     script = [turn("plan"),
@@ -145,7 +144,6 @@ def _hand_made_branch(e, tmp_path, files: dict, gitignore_extra: str = ""):
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA-H2: the verifier alone passes a branch whose only change is a sourceless calc.pyc")
 def test_qa_h2_the_verifier_alone_fails_a_branch_that_only_adds_a_sourceless_pyc(tmp_path):
     e = H.make_env(tmp_path)
     fixed = tmp_path / "fixed" / "calc.py"; fixed.parent.mkdir()
@@ -159,8 +157,6 @@ def test_qa_h2_the_verifier_alone_fails_a_branch_that_only_adds_a_sourceless_pyc
 
 @needs_sandbox
 @pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler")
-@pytest.mark.xfail(strict=True, reason="QA-H2 in ARAIL's own shape: *.py[cod] is git-ignored but a C extension is not; the verifier "
-                                        "passes a branch whose only change is calc<EXT_SUFFIX>")
 def test_qa_h2_a_c_extension_beats_the_source_even_with_arail_gitignore(tmp_path):
     e = H.make_env(tmp_path)
     c = tmp_path / "m.c"
@@ -230,7 +226,6 @@ def test_qa_m1_plain_hard_rules_hold():
 # ======================================================================================================================
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA-M2: KeyboardInterrupt during a sandboxed run orphans the child process group")
 def test_qa_m2_an_interrupt_during_a_sandboxed_run_stops_the_child(tmp_path, monkeypatch):
     e = H.make_env(tmp_path)
     sb = TaskSandbox(e.repo, e.ws, [], tools=e.entry.tools)

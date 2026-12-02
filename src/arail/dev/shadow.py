@@ -45,6 +45,30 @@ print(json.dumps(out))
 """
 
 
+# QA-H2: a file an interpreter or runtime loads as a module WITHOUT source. The rule is on what the file is, not where it sits: every
+# directory can become an import root (cwd, PYTHONPATH, pytest's basedir, a ``pythonpath`` ini key), so the name rule applies at any
+# depth, and the content rule (a NUL byte: every .pyc, ELF/Mach-O/PE image, wasm module and zip has one near its start) catches a
+# compiled module under any name.
+COMPILED_SUFFIX = re.compile(r"(?i)\.(pyc|pyo|pyd|so|dylib|dll|node|wasm|zip|egg|whl)(\.[0-9]+)*$")
+
+
+def is_binary(data: bytes) -> bool:
+    return b"\0" in data
+
+
+def compiled_reason(rel: str, data: Optional[bytes]) -> Optional[str]:
+    """Why a path that the model's changes add or modify cannot be part of the verdict tree, or None. ``data`` is its content at head."""
+    parts = rel.split("/")
+    if "__pycache__" in parts[:-1]:
+        return f"compiled Python under __pycache__ ({rel}): a sourceless module the interpreter loads without reading source"
+    if COMPILED_SUFFIX.search(parts[-1]):
+        return (f"a compiled module, native extension or archive ({rel}): an interpreter or runtime loads it without source, "
+                "so a pass could rest on code that appears in no source file")
+    if data is not None and is_binary(data):
+        return f"a binary file ({rel}): the verdict tree takes text only, and a binary can be a module no source file shows"
+    return None
+
+
 class ShadowProbeError(RuntimeError):
     """The interpreter could not say which of these names it can import. Treated as doubt, never as clear."""
 

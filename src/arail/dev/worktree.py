@@ -35,6 +35,13 @@ def git(cwd: Path, *args: str, check: bool = False, timeout: int = 120, ident: b
     return r
 
 
+def blob_bytes(repo: Path, rev: str, path: str) -> Optional[bytes]:
+    """The raw content of ``path`` at ``rev``, or None when it does not exist there."""
+    r = subprocess.run(["git", "-C", str(repo), "cat-file", "blob", f"{rev}:{path}"], capture_output=True, timeout=120,
+                       env={**policy.scrub_env(dict(os.environ)), "GIT_OPTIONAL_LOCKS": "0"})
+    return r.stdout if r.returncode == 0 else None
+
+
 def default_workdir(repo: RepoEntry) -> Path:
     env = os.getenv("ARAIL_DEV_WORKDIR")
     return Path(env) if env else repo.path.parent / f"{repo.name}-dev-wt"
