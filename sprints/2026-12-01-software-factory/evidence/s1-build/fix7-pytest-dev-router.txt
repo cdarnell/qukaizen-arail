@@ -1,0 +1,64 @@
+........................................................................ [  8%]
+........................xxx............................................. [ 16%]
+........................................................................ [ 24%]
+.....................x..........s....................................... [ 33%]
+.....................................................x.................. [ 41%]
+...........................x..............................xx............ [ 49%]
+........................................................................ [ 58%]
+........................................................................ [ 66%]
+........................................................................ [ 74%]
+........................................................................ [ 83%]
+........................................................................ [ 91%]
+........................................................................ [ 99%]
+..                                                                       [100%]
+=============================== warnings summary ===============================
+tests/dev/test_bench.py::test_the_committed_fixture_lists_seven_live_and_four_dropped_tasks_with_40_hex_commits
+  /Users/netsushi/ProJects/.claude/worktrees/switching-to-sonnet-4c3e97/arail-software-factory-wt/tests/conftest.py:293: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient
+
+tests/router/test_aerollm_backend_budget_emit.py::test_budget_emit_called_once
+  <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+
+tests/router/test_aerollm_backend_budget_emit.py::test_budget_emit_called_once
+  <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+
+tests/router/test_aerollm_backend_budget_emit.py: 4 warnings
+tests/router/test_aerollm_kv_budget_edges.py: 2 warnings
+tests/router/test_aerollm_ring_depth.py: 7 warnings
+  /Users/netsushi/ProJects/qukaizen-arail/.venv/lib/python3.11/site-packages/transformers/utils/generic.py:35: UserWarning: The NumPy module was reloaded (imported a second time). This can in some cases result in small but subtle issues and is discouraged.
+    import numpy as np
+
+tests/router/test_router_airgap_gate.py::test_router_signature_includes_lab_mode
+  /Users/netsushi/ProJects/qukaizen-arail/.venv/lib/python3.11/site-packages/lancedb/common.py:8: UserWarning: The NumPy module was reloaded (imported a second time). This can in some cases result in small but subtle issues and is discouraged.
+    import numpy as np
+
+tests/router/test_router_airgap_gate.py::test_router_signature_includes_lab_mode
+  /Users/netsushi/ProJects/.claude/worktrees/switching-to-sonnet-4c3e97/arail-software-factory-wt/src/arail/portal/app.py:919: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/router/test_router_airgap_gate.py::test_router_signature_includes_lab_mode
+tests/router/test_router_airgap_gate.py::test_router_signature_includes_lab_mode
+  /Users/netsushi/ProJects/qukaizen-arail/.venv/lib/python3.11/site-packages/fastapi/applications.py:4675: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+tests/router/test_router_airgap_gate.py::test_router_signature_includes_lab_mode
+  /Users/netsushi/ProJects/.claude/worktrees/switching-to-sonnet-4c3e97/arail-software-factory-wt/src/arail/portal/app.py:1413: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("shutdown")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+857 passed, 1 skipped, 8 xfailed, 21 warnings in 324.62s (0:05:24)
