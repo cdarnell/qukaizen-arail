@@ -193,3 +193,16 @@ def test_workspace_comes_from_one_root_and_the_rendered_profile_is_saved(tmp_pat
     prof = (tmp_path / "devdata" / "tasks" / spec.id / "sandbox-profile.sb").read_text()
     assert f'(deny file-read-data (subpath "{e.ws}"))' in prof and "(deny network*)" in prof
     assert "sandbox-profile" not in json.dumps(res.record["pinned"]) and str(e.ws) not in json.dumps(res.record["pinned"])
+
+
+def test_status_prints_the_effective_allowlist_and_whether_it_is_the_default(tmp_path, monkeypatch, capsys):   # deviation 4 condition
+    monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(tmp_path / "ws"))
+    e = H.make_env(tmp_path)
+    monkeypatch.setattr("arail.dev.policy.load_allowlist", lambda *a, **k: e.allow)
+    assert cli.main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert "allowlist: default (this checkout only" in out and "qukaizen-arail" in out and f"workspace root: {tmp_path / 'ws'}" in out
+    (tmp_path / "repos.yaml").write_text("repos: []\n")
+    assert cli.main(["status"]) == 0
+    assert "allowlist: lab/data/dev/repos.yaml" in capsys.readouterr().out

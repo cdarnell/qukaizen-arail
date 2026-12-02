@@ -37,6 +37,29 @@ def task_dir(task_id: str) -> Path:
     return tasks_dir() / task_id
 
 
+def interpreters(acceptance: list, tools: dict) -> dict:
+    """Which program ran each acceptance command, resolved the way the sandbox resolves it, and its ``--version`` (review S8):
+    a bare ``python`` is the repo's configured interpreter, else the one running ``dev``."""
+    out = {}
+    for a in acceptance:
+        argv0 = sandbox.resolve_argv(list(a["argv"]), tools)[0]
+        try:
+            r = subprocess.run([argv0, "--version"], capture_output=True, text=True, timeout=15)
+            ver = (r.stdout or r.stderr).strip().splitlines()[0][:80] if (r.stdout or r.stderr).strip() else f"exit {r.returncode}"
+        except Exception as exc:  # noqa: BLE001
+            ver = f"unknown ({type(exc).__name__})"
+        out[a["id"]] = {"argv0": argv0, "version": ver}
+    return out
+
+
+def _unlocal(text: str, job: Any) -> str:
+    """Local paths in free text become placeholders: ``pinned`` names no path on this machine."""
+    for real, name in ((job.wt.path, "<worktree>"), (job.wt.repo_path, "<repo>"), (job.workspace, "<workspace>")):
+        text = text.replace(str(real), name)
+        text = text.replace(os.path.realpath(real), name)
+    return text
+
+
 def _harness() -> dict:
     root = Path(__file__).resolve().parents[3]
     try:
@@ -86,7 +109,7 @@ def build_pinned(job: Any, out: loop.Outcome, summ: Optional[dict]) -> dict:
         "budget": {"caps": {"frontier_tokens": 0, "cost_usd": "0.000000"}, "frontier_tokens": 0,
                    "cost_usd": "0.000000", "cost_basis": "local"},
         "verdict": out.verdict,
-        "verdict_reason": out.reason,
+        "verdict_reason": _unlocal(out.reason, job),
         "teaching_digest": teaching.teaching_digest(),
         "train_eligible": False,
     }
@@ -99,6 +122,8 @@ def build_environment(job: Any, out: loop.Outcome, started: str, finished: str) 
             "redactions": out.redactions, "name_repairs": out.repairs, "rejected_tool_calls": out.tool_errors,
             "host": platform.node(), "os": platform.platform(), "python": sys.version.split()[0],
             "local": {"worktree": str(job.wt.path), "repo_path": str(job.wt.repo_path)},
+            "verdict_reason_local": out.reason, "t4_line": out.t4_line, "t4_basis": out.t4_basis,
+            "interpreters": interpreters([a.as_dict() for a in job.spec.acceptance], job.sandbox.tools),
             "tokens_out_total": toks, "plan": out.plan, "failure_tail": out.failure_tail}
 
 

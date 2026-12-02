@@ -131,6 +131,8 @@ class Outcome:
     failure_tail: str = ""
     tool_errors: int = 0
     repairs: int = 0
+    t4_line: int = 0
+    t4_basis: str = ""
 
 
 class _End(Exception):
@@ -180,6 +182,7 @@ class Loop:
         self.crossed = False                       # the last turn was over the T4 line (compaction is already on)
         self._diagnose_msg: dict = {}
         self.t4, self.t4_basis = t4_line(int(job.slot.usable_context), (job.probe or {}).get("usable_context"))
+        self.out.t4_line, self.out.t4_basis = self.t4, self.t4_basis
         self.density = chars_per_token(job.probe)
         self.window = int(job.slot.usable_context)
 

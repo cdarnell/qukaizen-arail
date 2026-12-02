@@ -78,3 +78,24 @@ def test_every_numeric_field_has_a_legend_entry(done):
 
 def test_numeric_paths_helper_ignores_bools_and_strings():
     assert teaching.numeric_paths({"a": True, "b": "1", "c": [1, {"d": 2.5}], "e": None}) == {"c[]", "c[].d"}
+
+
+def test_the_record_names_the_interpreter_that_ran_each_acceptance_command(done):      # review S8
+    import sys
+    e, j, out, path, rec = done
+    it = rec["environment"]["interpreters"]["unit"]
+    assert it["argv0"] == sys.executable and it["version"].startswith("Python 3.")
+
+
+def test_the_record_carries_the_t4_line_and_how_it_was_derived(done):
+    e, j, out, path, rec = done
+    assert rec["environment"]["t4_line"] == 3072 and "0.75 x declared window 4096" in rec["environment"]["t4_basis"]
+
+
+def test_a_local_path_in_the_verdict_reason_stays_out_of_pinned(done, tmp_path):
+    e, j, out, *_ = done
+    out.reason = f"cannot continue in {j.wt.path}/src and {j.wt.repo_path}"
+    path, rec = record.write_record(j, out, None, "a", "b", base_dir=tmp_path / "x2")
+    assert str(j.wt.path) not in json.dumps(rec["pinned"]) and str(j.wt.repo_path) not in json.dumps(rec["pinned"])
+    assert "<worktree>/src" in rec["pinned"]["verdict_reason"]
+    assert str(j.wt.path) in rec["environment"]["verdict_reason_local"]                   # the full text is kept where paths belong

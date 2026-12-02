@@ -174,6 +174,10 @@ def _alive(pid: int) -> bool:
 
 
 def cmd_status(args, allow) -> int:
+    default = not policy.repos_file().exists()
+    print(f"workspace root: {policy.workspace_root()}  (the sandbox hides everything else in it from model-run code)")
+    print("allowlist: " + ("default (this checkout only; lab/data/dev/repos.yaml is absent)" if default else "lab/data/dev/repos.yaml")
+          + " -> " + (", ".join(f"{n} ({e.path})" for n, e in allow.items()) or "no repos"))
     rows = []
     for d in _task_dirs():
         st = {}
