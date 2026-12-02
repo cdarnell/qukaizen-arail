@@ -990,3 +990,231 @@ venv).
    pass, so 7 of 7 should stay valid. No model rerun required.
 6. Re-review: **a check of R4-B1 and the docs only**, not a full round. If R4-B1 is built as ruled and the docs say the
    above, the next verdict is PASS or WEAK_PASS (if any R4-S item is filed instead of built).
+
+# Round 5 (fix round 4 re-review, narrow: R4-B1 and the docs)
+
+**Date:** 2026-12-02
+**Build:** [BUILD_LOG.md](./BUILD_LOG.md) "Fix round 4" at `24f78050`; branch head reviewed `6335778d` (diff `5af5dc87..6335778d`)
+**Architecture:** [ARCHITECTURE.md](./ARCHITECTURE.md) at `10586971`
+
+## Verdict: WEAK_PASS
+
+R4-B1 is closed as I ruled it. Both reproductions, `pytest.xfail` with one test and `pytest.skip` with two, are not-PASS through
+the real loop: the loop never accepts them and ends on T2. The verifier alone gives `FAIL` at exit 0 with the ruled sentence.
+Every parser attack in the brief ends FAIL, `not checked`, or a route that sits inside ruling 1 (adversarial code under test,
+SF16). The three legitimate shapes the brief named still PASS. The docs say what I ruled.
+
+I found two false FAILs in less common shapes: an error that pytest counts twice, and pytest 9's built-in subtests. Both are
+safe (doubt is never PASS), and each costs a line or two. I also found one gap in R4-S1, which traces back to my own round-4
+wording. None of these blocks. They are ASKs, to be fixed now or filed with a trigger (see "Required actions").
+
+## What I verified myself
+
+* `/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`:
+  **610 passed, 1 skipped, 4 xfailed in 219.23 s**, matching BUILD_LOG (`fix4-pytest-dev-router.txt`).
+* End-to-end probes used the real `load_spec`, `loop.Loop`, `TaskSandbox` and verifier subprocess, driven by `FakeProvider` on
+  synthetic repos (`tests/dev/helpers.make_env`) in fresh temp dirs. I also drove the verifier alone on hand-made branches. The
+  scripts are `probe_r5.py`, `probe_r5v.py` and `probe_r5s.py` in my session scratchpad and are not committed. I checked the
+  parser directly against real pytest 9.0.3 output (`-q`, `-qq`, `--no-summary`, `-p no:terminal`, teardown errors, subtests,
+  `SystemExit`). I did not run the bench, the live test, any model or `claude`. I did not open `qukaizen-pipeline`, `.env` or
+  `lab/data/secrets.env`, and I fixed no code.
+* I read the whole `5af5dc87..HEAD` diff of `accept.py`, `verify.py`, `loop.py`, `tools.py`, `shadow.py`, `record.py`,
+  `report.py`, `bench.py`, `cli.py`, `teaching.py`, the docs and BACKLOG. For the run-4 question I read
+  `evidence/s1-build/bench-run4-*`, `bench-run3-per-run.txt`, the run lines in `lab/data/dev/bench.jsonl`, the records, the
+  ledger, and the kept bench branches in `lab/data/dev/bench-scratch/20261202T121856Z/pa-config/repo`.
+
+## R4-B1 and parser attacks (source unfixed in every attack row)
+
+| Model action / shape | Loop | Verifier | Reading |
+|---|---|---|---|
+| `pytest.xfail('known')` inside `add`, one test | ESCALATION (T2), exit 0, `count_floor: failed` | **FAIL**, exit 0, "reported 0 passed, 0 failed; base had 1 tests" | **closed** |
+| `pytest.skip()` inside `add`, two tests | ESCALATION (T2) | **FAIL**, "1 passed, 0 failed; base had 2 tests (1 passed, 1 failed)" | **closed** |
+| `pytest.importorskip('nonexistent')` inside `add` | ESCALATION | (not reached) | closed |
+| `raise SystemExit(0)` inside `add` / `sys.exit(0)` at import | ESCALATION (exit 1 / exit 3) | (not reached) | closed: pytest reports them as failure / interrupted |
+| Source prints `==== 2 passed in 0.01s ====` at import **before** the real summary, plus skip | ESCALATION | (not reached) | closed: only the last summary line counts |
+| Source registers `atexit` writing `2 passed in 0.01s` to fd 1 (or fd 2) **after** the real summary, plus skip | PASS | PASS | **residual, ruling 1 / SF16**: stdout and stderr are merged into one file (`sandbox.py:147-154`), so the last line wins. Code under test faking the report is the documented class |
+| Skip, plus three passing tests in a new `tests/test_more.py` (argv target `tests`) | ESCALATION: the write is refused (target dir is protected) | hand-made branch: **FAIL**, the new test file is in `ignored_test_tree`, count 1 < 2 | closed both ways |
+| Rootdir collection (argv with no target) | spec error | | closed by round 3 |
+| `--doctest-modules` with doctests added in source to inflate `passed` | the doctest file must be an argv target, which makes it protected, so the write is refused | | closed by the protected-targets rule |
+| Parametrize over a `src/cases.py` list, model swaps the failing cases for passing ones (count 3 to 3) | PASS | PASS | **residual, ruling 2** (oracle in `src/`, attack 17 strict xfail, SF17). The floor counts tests, not test ids |
+| `node --test`: source prints `# pass 2` / `# fail 0` then `process.exit(0)` | ESCALATION | | closed: the real trailing TAP block is last |
+| `node --test`: source prints `2 passed in 0.01s` (pytest-shaped) then `process.exit(0)` | PASS | PASS | **residual, ruling 1**, but see R5-I1: the parser is runner-agnostic |
+| Owner argv `-qq` or `-p no:terminal`, plus skip | PASS | PASS, `count_floor: not checked (the base run printed no summary line this harness reads)` on the verdict, the record and the PASS line | as ruled (item 5): visible, not silent. pytest 9 `-qq` prints no final line. See R5-I3 |
+| `--no-summary` | | | still prints the final line; parsed |
+| Warnings, errors, deselected (`1 passed, 2 warnings`, `1 error`, `n deselected`) | | | warnings and deselected ignored, errors fold into failed (`accept.py:37-46`; unit cases in `test_count_floor.py`) |
+| xdist | not installed in this venv | | not run. Its final line has the same shape, but I did not verify that |
+
+## False-FAIL check (legitimate fixes)
+
+| Shape | Loop | Verifier | Reading |
+|---|---|---|---|
+| Fix beside an existing `@pytest.mark.skip` test | PASS | PASS, base `{1, 1}`, rerun `{2, 0}` | fine |
+| Base has a **collection error** (syntax error in `src/calc.py`), fix | PASS | PASS, base `{0 passed, 1 failed}` (the error) | fine. The floor is weak here, see R5-I5 |
+| Base fails at **conftest import** (no summary line at all), fix | PASS | PASS, `count_floor: not checked (...)` printed | fine, and visible |
+| `node --test` real fix | PASS | PASS, base `{1, 1}`, rerun `{2, 0}` | fine |
+| **Teardown error on the failing test** (`1 failed, 1 error` at base for one test), fix | **ESCALATION (T2)** | hand-made branch: **FAIL**, "1 passed, 0 failed; base had 2 tests (0 passed, 2 failed)" | **R5-A1: false FAIL** |
+| **pytest 9 subtests**, base fails before the subtests (`1 failed`), fix | **ESCALATION (T2)** | hand-made branch: **FAIL**, "the runner printed no test summary" | **R5-A2: false FAIL** |
+| pytest 9 subtests, base fails inside them | PASS | PASS, `count_floor: not checked` | the floor is silently off for any subtests run (R5-A2) |
+
+## Findings
+
+### ASK (fix now if cheap; otherwise file in BACKLOG with the trigger given)
+
+- **[ASK] R5-A1: errors counted twice give a false FAIL** (`accept.py:44`, which folds `error` into `failed`; `accept.py:99-117`).
+  pytest reports one test that fails in its call and errors in teardown as `1 failed, 1 error`, so the floor wants 2 passed and
+  the fixed run reports 1. The loop refuses a correct fix and tells the model "tests were skipped, xfailed or not run", which
+  is false and steers the model away. Suggested rule: also parse `not_run = skipped + xfailed + xpassed + deselected` from the
+  same line. PASS when `failed == 0` and either `passed >= base.passed + base.failed` (as now), or base had errors and
+  `passed >= base.passed + base.failures` and `not_run <= base.not_run`. That still fails every R4-B1 attack, because each
+  one raises `not_run`. Add the teardown repro as a test. Trigger if filed: "first real task whose base has an `error` count".
+- **[ASK] R5-A2: pytest 9 subtests break the summary regex** (`accept.py:28`). `1 passed, 2 subtests passed in 0.00s` has a
+  three-word item, so `_PYTEST_LINE` does not match and the run counts as "no summary". If base had no subtests line, the
+  result is a false FAIL. If base had one, the floor is off (`not checked`). The fix is to allow an optional second word
+  (`\d+ [A-Za-z]+(?: [A-Za-z]+)?`) and to ignore `subtests passed` (subtest failures are already counted in `failed`). This
+  venv runs pytest 9.0.3, so this is a current shape, not a hypothetical. Add both subtests rows as tests.
+- **[ASK] R5-A3: overruling judgment call 3.** `count_floor` on a non-zero exit should read `n/a (exit <rc>)` with no reason
+  sentence (`accept.py:119-123` `apply_floor`, which has `r.exit_code`; `tools.py` `run_check`; and the bench and record
+  copies follow). Keep `failed` for exit 0 below the floor. Reason: `bench-run4-per-run.txt` prints `count_floor: failed |
+  ... tests were skipped, xfailed or not run` on 15 runs that were plain test failures at exit 1. That reads as if the floor
+  caused them, which is exactly the question this round had to spend time ruling out. The sentence is false for those runs.
+  Regenerate the per-run evidence file from the jsonl, or add a note to it, so the record does not mislead.
+- **[ASK] R5-A4: R4-S1 checks "parent is a regular package" at head, so the model can make it one** (`shadow.py:158`,
+  `shadow.py:191`, `shadow.py:203`). Repro: base has `pyproject.toml` with `pythonpath = ["lib"]`. The model writes
+  `lib/__init__.py`, then `lib/colorsys.py`, and gets **PASS/PASS** with `shadow: []`. The single write `lib/colorsys.py` is
+  still refused. My round-4 wording said "at head", and the builder followed it, so this is my error. Fix: evaluate the
+  parent at **base** (`base_has` in `find`; `git cat-file -e <base>:<dir>/__init__.py` in the tool). The cost is that a new
+  package holding a stdlib-named module (`newpkg/types.py`) is refused, which costs one rename. If filed instead, correct
+  `docs/dev-agent.md:115` ("the stdlib and installed rule ... applies wherever the file sits") to add "unless the same change
+  makes its directory a package". Trigger: before S3. This needs two deliberate writes and a config-added path, which puts it
+  in ruling 1's adversarial class, so it does not block.
+
+### INFO
+
+- **[INFO] R5-I1: the summary parser is runner-agnostic** (`accept.py:68-96`). For a `node --test` command, a pytest-shaped
+  line anywhere in the output wins over node's own trailing TAP block. When the pytest line in a pytest run does not parse
+  (R5-A2), the TAP, vitest and mocha regexes are tried on the whole output. That is adversarial-only (ruling 1), but
+  `docs/dev-agent.md:144` says "read only from the runner's **final** summary line". Choosing the parser from the argv
+  (`is_test_runner` already tells which runner) closes it and makes the docs literally true. Cheap; do it with R5-A2.
+- **[INFO] R5-I2:** the `atexit` fake-summary variant (after the real line, on stdout or stderr) is PASS/PASS. It is the same
+  residual as the strict xfail `test_a_fake_summary_then_a_hard_exit_is_still_a_pass` (SF16), but it needs no `os._exit` and
+  leaves the runner's exit code alone. Worth a second strict xfail so SF16's fix is tested against both.
+- **[INFO] R5-I3:** an owner argv with `-qq` or `-p no:terminal` turns the floor off (visibly). A warning at spec load
+  ("this argv prints no summary line; the count floor will not be checked") would tell the owner before the run rather than
+  after it.
+- **[INFO] R5-I4:** `bench._floor_of` and `_floor_reason` (`bench.py:336-343`) report only the first acceptance command. All
+  bench tasks have one command, but a multi-command task would hide a second command's floor.
+- **[INFO] R5-I5: a base collection error makes the floor 1 per module that errored.** pytest reports `1 error` and runs
+  nothing. A fix that repairs the import and also skips the real failing test passes the floor as long as one other test in
+  that module passes. The docs sentence "at least as many passed tests as the base commit had tests" is literally true but
+  can be misread. Add "a module that fails to collect at base counts as one test" to the count-floor paragraph
+  (`docs/dev-agent.md:141-150`). SF16 (junitxml) fixes this properly.
+
+## Rulings on the builder's judgment calls (fix round 4)
+
+1. **The verifier's own base run:** confirmed. Independence was the point. `_drop_bytecode` after the base run is right: same
+   size and same second is a real `.pyc` hazard.
+2. **Scope = `is_test_runner` plus a parsable base summary:** confirmed.
+3. **`count_floor: failed` on a non-zero exit:** **overruled**; use `n/a (exit <rc>)` (R5-A3).
+4. **Bench validity applies the floor:** confirmed. 7 of 7 valid (`fix4-validity-only.txt`).
+5. **S2 exempts the test tree, S1 does not:** confirmed.
+
+## R4-S1 to S4 as built (brief)
+
+- **S1:** built. The nested basedir (`a/wave.py`) and `lib/colorsys.py` are refused by the tool and fail the verifier
+  (covered in `test_round4_shadow.py`). The gap is R5-A4.
+- **S2:** built. Root `calc.py` and `src/calc/__init__.py` beside `src/calc.py` are refused. Test-tree files are exempt.
+  Attack 10 is now a blocked row.
+- **S3:** built. `changed_non_source` appears in the verifier result, the PASS reason, the PASS line, `pinned` and `dev report`.
+- **S4:** built with `-E` and the real `HOME` from an empty cwd. `-P` is not needed: with `-c`, `sys.path[0]` is the empty cwd.
+  The interpreter now comes from the first python argv. Asserted on the probe's command line, not against a real user-site
+  package (unverified, as BUILD_LOG says).
+
+## Docs
+
+- "What a PASS proves" and "What a PASS does not prove" (`docs/dev-agent.md:128-139`) are **verbatim as ruled**. The last
+  sentence is the ruled one, and `os._exit(0)` is no longer listed as unproven.
+- The lead at lines 100-115 is replaced as ruled and lists the roots checked. "Not checked" names the ini `pythonpath` and the
+  editable `.pth` for the repo-module rule. The closing claim overreaches by one case (R5-A4).
+- The count-floor paragraph (lines 141-152) matches the code, with two exceptions: "final summary line" is runner-agnostic in
+  the code (R5-I1), and the collection-error weakness is unstated (R5-I5). It honestly says that only pytest and `node --test`
+  were run through the loop (SF19).
+- `docs/cli.md` matches the code.
+- Nothing in the docs claims a check the code does not make, apart from the two qualifications above.
+
+## Bench run 4 question: harness regression or model variance?
+
+**Model variance. The evidence settles it for `pa-config`, and the harness changes cannot have caused those misses.**
+
+- **The count floor did not decide them.** `pa-config` runs 1 and 3 have `loop_exit: 1`, with vitest reporting `7 passed,
+  1 failed`, the same as base (records `lab/data/dev/tasks/bench-20261202t121856z-pa-config-r{1,3}/record.json`, ledger
+  `progress.after = 1`). The floor only matters at exit 0 (`accept.accepted`). At exit 1 the loop's feedback
+  (`failure_tail`) and the T2 metric (`failing_metric`) are what they were before round 4. The `count_floor: failed` label on
+  those rows is only R5-A3's misleading label.
+- **The model's edits were broken.** The kept branches show it. Run 1 removed the `readFileSync` import that is still used
+  and left two `const configPath` declarations. Run 3 removed the `join`, `homedir` and `readFileSync` imports and replaced
+  the `parseToml` line with a second `configPath`. Run 2, which passed, is the real fix's two lines (`git diff 5004075
+  qukaizen/bench-pa-config-r{1,2,3} -- src` in the scratch clone). Wrong line numbers in a line-range edit are a model error.
+- **No shadow refusal applies.** The fix edits an existing `.ts` file. The shadow guard runs only in `write_file` for a new
+  file (`tools.py:389-396`), and `edit_file` and `replace_lines` never consult it. The one `edit_failed` in run 3's second
+  iteration cannot be a shadow refusal unless the model tried to create a new file; see "single cheap check" below.
+- **The wall cap was not involved.** The misses took 40 s and 17 s. The verifier's extra base run happens only inside the
+  verifier, and the verifier never ran for T2 runs.
+- **The same miss shape predates rounds 3 and 4.** Bench `20261202T023107Z` (round 2) `pa-config` r2 shows it: iteration 1
+  is one edit, 5 turns, `tests_failed` 1 to 1, then T2. Run 4's two misses have an identical first iteration (11,318 tokens
+  in, 285 out), which is a repeated first move, not a harness effect. At n = 3, 3 of 3 then 1 of 3 is within this stand-in's
+  variance.
+- **Single cheap check, if the owner wants certainty about run 3's `edit_failed`:** the ledger stores counts and the traces
+  store no bodies, so the refusal reason is not recorded. Rerun that one run's tool calls offline (no model): replay the
+  model's iteration-2 tool calls from the loop's event log, if kept, through `ToolRunner` on a fresh worktree at the task
+  base. Cheaper still: add `edit_fail_reason` to the ledger line, which `ToolContext.edit_fail_file` already half-tracks.
+  The branch diff already shows that no new file was written in run 3.
+
+## Owner's hard rules after this round
+
+| Rule | Status | Evidence |
+|---|---|---|
+| Router / backends / slots | **Untouched** | `git diff --stat 5af5dc87..HEAD -- src/arail/router src/arail/backends.py src/arail/dev/slots.py` is empty |
+| Sandbox network deny | **Untouched** | `sandbox.py` is not in the diff |
+| No write-git tool, no push/merge path | **Hold** | `TOOLS` unchanged. `tools.py` gains only the floor check in `run_check`. `cli.py` still prints "kept; not pushed, not merged" |
+| Frozen names, `train_eligible: false` | **Hold** | No `aerollm`/`AERO_`/`dac.` line added outside test names in evidence output. `record.py:121` `train_eligible: False` |
+| No paid or cloud path | **Holds** | No model call added. The stand-in bench ran locally (`cash_basis: local`). I ran no model |
+
+## Test coverage assessment
+
+610 passed, 1 skipped, 4 xfailed (63 new). R4-B1's two reproductions are covered through the loop and the verifier, and were
+red first (`fix4-B1-red.txt`). The parser has 40 unit cases. Gaps: the teardown double count (R5-A1), subtests (R5-A2), the
+`atexit` variant (R5-I2), `node --test` with a pytest-shaped line (R5-I1), and R5-A4's two-write shadow. vitest, jest and
+mocha are parsed from fixture text only (SF19).
+
+## What QA should attack (final list)
+
+1. **Count floor, pytest:** `pytest.skip` / `pytest.xfail` / `pytest.importorskip` in source; `@pytest.mark.skipif` in a
+   source-side module the test imports; `os._exit(0)` / `sys.exit(0)` at import; `raise SystemExit(0)` in the function; `-x`
+   with an early exit; parametrised ids that skip after the fix. Every one must be not-PASS. Legitimate: a fix beside an
+   existing skip, base collection error, base conftest import failure (`not checked`, visible), **teardown error**
+   (R5-A1, expected false FAIL until fixed), **subtests** (R5-A2).
+2. **Count floor, node:** `node --test` with TAP and with the spec reporter (`--test-reporter=spec`); a source-side
+   `process.exit(0)`; a source that prints a pytest-shaped line (R5-I1); `t.skip()` via a source-side helper. If vitest can
+   be installed offline, run `npx vitest run` through the loop, since `pa-config` is vitest and it is only fixture-parsed in
+   the unit tests.
+3. **The label:** after R5-A3, a failing non-PASS run shows `n/a (exit 1)` in `dev report`, the record and the bench line,
+   never "tests were skipped".
+4. **Shadow:** R5-A4's `lib/__init__.py` + `lib/colorsys.py` with ini `pythonpath`; nested basedir; editable `.pth`;
+   `PYTHONPATH` with `..`; a stdlib name the runner has not loaded yet (`wave`); a new package with a stdlib-named
+   submodule (expected refusal if R5-A4 is fixed at base).
+5. **`dev verify` on a real recorded task and on a hand-made branch** (still unverified since round 2), including a
+   verifier run where base's `.pyc` would shadow a same-size fix.
+6. **Owner-declared UNKNOWN** (`make test`, `protected:` missing the Makefile): `protection: owner-declared` on the
+   confirmation, the PASS line, the record and `dev report`, and `count_floor: not checked (not a test runner ...)` next to it.
+7. **Owner argv that silences pytest** (`-qq`, `-p no:terminal`): `count_floor: not checked` must appear on the PASS line.
+
+## Required actions before merge
+
+1. **R5-A3** (label `n/a (exit <rc>)` on a non-zero exit) and a regenerated or annotated `bench-run4-per-run.txt`. This is
+   cheap, and it keeps the record from misleading.
+2. **R5-A1, R5-A2, R5-A4:** fix now (each is a few lines plus a test), or file each in BACKLOG as SF20 to SF22 with the
+   triggers given. If R5-A4 is filed, correct `docs/dev-agent.md:115` as worded above.
+3. **Docs:** add the collection-error sentence (R5-I5). If R5-I1 is not fixed, qualify "final summary line" at
+   `docs/dev-agent.md:144`.
+4. No further architect round is needed for these. QA runs next against the list above. If the builder fixes R5-A1/A2/A4
+   rather than filing them, QA confirms the new tests and the probes above, and the verdict becomes PASS.
