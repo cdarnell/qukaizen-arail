@@ -30,8 +30,10 @@ import shutil
 import signal
 import subprocess
 import sys
+import re
 import tempfile
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -150,6 +152,48 @@ class SandboxResult:
     timed_out: bool
     seconds: float
     truncated: bool = False
+    survivors: int = 0                  # processes still carrying the run token after the sweep deadline (QA2-M6)
+
+
+RUN_TOKEN_ENV = "ARAIL_DEV_RUN_TOKEN"
+SWEEP_DEADLINE_S = 3.0
+
+
+def _tagged_pids(token: str) -> list[int]:
+    """Pids (other than ours) whose environment carries ``ARAIL_DEV_RUN_TOKEN=<token>``, from ``ps -E``. A process that left the
+    process group (``setsid``) or was re-parented to launchd still has the environment it started with."""
+    try:
+        r = subprocess.run(["/bin/ps", "-E", "-ww", "-A", "-o", "pid=,command="], capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL, errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    needle = re.compile(r"(?:^|\s)" + re.escape(f"{RUN_TOKEN_ENV}={token}") + r"(?:\s|$)")
+    pids = []
+    for ln in r.stdout.splitlines():
+        head, _, rest = ln.strip().partition(" ")
+        if head.isdigit() and int(head) != os.getpid() and needle.search(rest):
+            pids.append(int(head))
+    return pids
+
+
+def sweep(token: str, deadline_s: float = SWEEP_DEADLINE_S) -> int:
+    """SIGKILL every process that carries ``token``, again and again (a killed process may have forked first) until none is left or
+    ``deadline_s`` passes. Returns how many were still alive at the end. Runs outside the sandbox, where the signal rule does not apply.
+
+    Not covered: a process that scrubs its own environment (``execve`` with ``env={}``) and detaches carries no token."""
+    end = time.monotonic() + deadline_s
+    while True:
+        pids = _tagged_pids(token)
+        if not pids:
+            return 0
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        if time.monotonic() >= end:
+            return len(_tagged_pids(token))
+        time.sleep(0.05)
 
 
 def _kill_group(proc: "subprocess.Popen") -> None:
@@ -172,6 +216,8 @@ def run_sandboxed(argv: list[str], *, cwd: Path, profile_text: str, env: dict[st
     out_path = Path(out_dir) / f".out-{os.getpid()}-{time.monotonic_ns()}"
     t0 = time.monotonic()
     timed_out = False
+    token = env.get(RUN_TOKEN_ENV, "")
+    survivors = 0
     with open(out_path, "wb") as fh:
         try:
             proc = subprocess.Popen([SANDBOX_EXEC, "-p", profile_text, *argv], cwd=str(cwd), env=env,
@@ -187,13 +233,19 @@ def run_sandboxed(argv: list[str], *, cwd: Path, profile_text: str, env: dict[st
             rc = 124
         except BaseException:                      # KeyboardInterrupt, SystemExit: the child must not outlive the record (QA-M2)
             _kill_group(proc)
+            if token:
+                sweep(token)
             out_path.unlink(missing_ok=True)
             raise
+        if token:                                  # QA2-M6: a grandchild that left the group (setsid) must not outlive the run either
+            survivors = sweep(token)
     data = out_path.read_bytes()
     out_path.unlink(missing_ok=True)
     truncated = len(data) > OUTPUT_CAP_BYTES
-    return SandboxResult(rc, data[-OUTPUT_CAP_BYTES:].decode("utf-8", "replace"), timed_out,
-                         round(time.monotonic() - t0, 3), truncated)
+    text = data[-OUTPUT_CAP_BYTES:].decode("utf-8", "replace")
+    if survivors:
+        text += f"\n[harness] {survivors} process(es) of this run could not be killed and may still write into the worktree\n"
+    return SandboxResult(rc, text, timed_out, round(time.monotonic() - t0, 3), truncated, survivors)
 
 
 _SELF_TEST = r"""
@@ -265,11 +317,12 @@ class TaskSandbox:
                                            allowed_repos=allowed_repos)       # passed inline to every run (QA-H1)
         self.env = scrub_env(dict(base_env if base_env is not None else os.environ))
         self.env["TMPDIR"] = str(self.tmp)
+        self.token = uuid.uuid4().hex                                         # tags every process of every run (QA2-M6)
         self.env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 
     def run(self, argv: list[str], *, cwd: Optional[Path] = None, env_extra: Optional[dict[str, str]] = None,
             timeout_s: float = 300.0) -> SandboxResult:
-        env = {**self.env, **(env_extra or {})}
+        env = {**self.env, **(env_extra or {}), RUN_TOKEN_ENV: self.token}
         return run_sandboxed(resolve_argv(argv, self.tools), cwd=cwd or self.worktree, profile_text=self.profile_text,
                              env=env, timeout_s=timeout_s, out_dir=self.private)
 

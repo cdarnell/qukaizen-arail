@@ -111,7 +111,8 @@ def test_r2_h1_what_sandbox_exec_receives_is_exactly_the_recorded_profile_text(t
     real = subprocess.Popen
 
     def spy(argv, *a, **kw):
-        seen.append(list(argv))
+        if argv[0] == sandbox.SANDBOX_EXEC:                       # the sweep's own `ps` (QA2-M6 fix) is not a sandboxed run
+            seen.append(list(argv))
         return real(argv, *a, **kw)
     monkeypatch.setattr(sandbox.subprocess, "Popen", spy)
     try:
@@ -160,7 +161,6 @@ def test_r2_m5_sandboxed_code_cannot_write_the_owners_preferences(tmp_path):
 # ======================================================================================================================
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA2-M6: a setsid grandchild escapes the process-group kill and writes into the worktree after the run")
 def test_r2_m6_a_detached_grandchild_does_not_outlive_the_run(tmp_path):
     e = H.make_env(tmp_path)
     late = e.repo / "late-setsid.txt"

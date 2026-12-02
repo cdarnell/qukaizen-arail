@@ -261,6 +261,12 @@ def cmd_continue(args, allow) -> int:
         _err(f"no record for task {args.task!r}")
         return runner.EXIT_FAIL
     spec = json.loads((d / "spec.json").read_text())
+    old_wt = Path(rec["environment"]["local"]["worktree"])
+    if old_wt.exists() and not worktree.is_clean(old_wt):
+        _err(f"the task worktree {old_wt} has uncommitted or untracked changes made after its final commit (a process of the run "
+             "may have written late). `continue` starts from the committed head, which does not include them: look at "
+             "`git status` there, then remove or commit them")
+        return runner.EXIT_FAIL
     n = int(re.search(r"-c(\d+)$", spec["slug"]).group(1)) + 1 if re.search(r"-c(\d+)$", spec["slug"]) else 2
     base_slug = re.sub(r"-c\d+$", "", spec["slug"])[:36]
     raw = {"slug": f"{base_slug}-c{n}", "repo": spec["repo"], "goal": f"{spec['goal']}\n\nFollow-up:\n{args.more}",

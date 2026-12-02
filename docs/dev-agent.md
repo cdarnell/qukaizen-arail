@@ -205,8 +205,13 @@ directory the profile does not make writable. The text that ran is kept as `sand
 * **File writes only** in the task worktree (never `.git`) and a per-task temp dir. This is a rule on files. Writes that go
   through another process are denied by operation: user preferences (`defaults write`, through `cfprefsd`; QA2-M5), Apple
   Events, LaunchServices opens, launchd job submission, NVRAM writes and distributed notifications (`OP_DENY`). The one terminal it may write to is the process's
-  own controlling tty, and a run has none (no other `/dev/ttys*`). An interrupt or timeout kills the child's whole process
-  group before the record is written.
+  own controlling tty, and a run has none (no other `/dev/ttys*`). After every run, and on a timeout or interrupt, the harness kills the
+  child's process group and then sweeps `ps -E` for every process that still carries the run's token (`ARAIL_DEV_RUN_TOKEN`
+  in its environment), repeating until none is left or 3 s pass, so a grandchild that called `setsid` or was re-parented to
+  launchd does not outlive the run (QA2-M6). **Not covered:** a process that execs with an empty environment and detaches has
+  no token and survives (BACKLOG SF24). The harm is bounded: the verdict is computed from git objects committed before the
+  late write, the record keeps that head commit, and a late write leaves the task worktree dirty, so `dev verify` says FAIL
+  ("uncommitted or untracked changes") and `dev continue` refuses until you look.
 * **Reads:** file *contents* in the workspace root are denied except the task worktree and the allowlisted repos (a
   `stat` and a listing of the worktree still work, because pytest and git stat every entry). `qukaizen-pipeline` is
   unreadable under the workspace root and, by name, anywhere on the machine. Inside the allowed trees `.env*` (not
