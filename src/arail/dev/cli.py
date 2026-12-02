@@ -116,6 +116,12 @@ def _run_spec(raw: dict, args, allow) -> int:
     if o.verdict == "PASS" and spec.owner_declared:
         print("protection: owner-declared (" + ", ".join(f"acceptance[{i}]" for i, a in enumerate(spec.acceptance) if a.id in spec.owner_declared)
               + "): this PASS rests on your own protected: list for those commands")
+    if o.verdict == "PASS" and res.record:
+        for a in res.record["pinned"]["acceptance"]:
+            if a["count_floor"].startswith("not checked"):
+                print(f"count_floor: {a['count_floor']} for {a['id']}: nothing compared its test count with base")
+        if res.record["pinned"].get("changed_non_source"):
+            print("changed non-source files (tests may read these: check them): " + ", ".join(res.record["pinned"]["changed_non_source"]))
     if res.record_path:
         print(f"record: {res.record_path}\nbranch: {res.record['pinned']['repo']['branch']} (kept; not pushed, not merged)\n"
               f"next: arailctl dev report {spec.id}")

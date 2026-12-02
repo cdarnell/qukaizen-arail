@@ -23,7 +23,10 @@ def format_report(rec: dict, ledger_lines: list[dict]) -> list[str]:
         lines.append(f"check {a['id']}: base exit {n('acceptance[].baseline_exit', a['baseline_exit'])}, loop exit "
                      f"{n('acceptance[].loop_exit', a['loop_exit'])}, verifier exit {n('acceptance[].verifier_exit', a['verifier_exit'])}"
                      + ("; protection: owner-declared (the owner's own protected: list stands behind this command, not the machine)"
-                        if a.get("protection") == "owner-declared" else ""))
+                        if a.get("protection") == "owner-declared" else "")
+                     + f"; count_floor: {a.get('count_floor', 'not run')}" + (f" ({a['count_floor_reason']})" if a.get("count_floor_reason") else ""))
+    if p.get("changed_non_source"):
+        lines.append("changed non-source files (tests may read these: check them): " + ", ".join(p["changed_non_source"]))
     for it in p["iterations"]:
         led = next((l for l in ledger_lines if l["iteration"] == it["n"]), None)
         extra = ""

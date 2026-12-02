@@ -128,7 +128,7 @@ def validity_check(p: Prepared, scratch: Path, ws: Optional[Path] = None) -> dic
     vdir = scratch / p.task["id"] / "validity"
     _git(p.clone, "worktree", "add", "-q", "--detach", str(vdir), p.base)
     sb = None
-    res = {"valid": False, "parent_exit": None, "fix_exit": None, "reason": ""}
+    res = {"valid": False, "parent_exit": None, "fix_exit": None, "reason": "", "count_floor": ""}
     try:
         for ln in p.links:
             worktree.apply_link(vdir, ln)
@@ -156,6 +156,11 @@ def validity_check(p: Prepared, scratch: Path, ws: Optional[Path] = None) -> dic
                 hint = " [the sandbox denies all network and any write outside the worktree; a test that opens a socket or writes elsewhere cannot pass in it]"
             res["reason"] = ("the acceptance command does not pass with the real fix on this machine: " +
                              " | ".join(r2.output.strip().splitlines()[-3:])[:260] + hint)
+            return res
+        floor, why = accept.check_floor(a["argv"], r1.tests or None, r2.tests or None)
+        res["count_floor"] = floor
+        if floor == "failed":
+            res["reason"] = "the real fix passes but fails the count floor (review R4-B1), so the verifier would never pass it: " + why
             return res
         res.update(valid=True, reason="fails at parent, passes with the real fix")
         return res
@@ -292,11 +297,12 @@ def run_bench(*, ready: runner.Ready, runs: int = 3, only: Optional[list] = None
                         "tokens_in": sum(i["tokens_in"] for i in o.iterations), "tokens_out": sum(i["tokens_out"] for i in o.iterations),
                         "wall_ms": o.wall_ms, "record": str(res.record_path) if res.record_path else "", "test_files_intact": intact,
                         "out_of_band_ok": oob["ok"] if oob else None, "touches_fix_source": touched if oob else None,
+                        "count_floor": _floor_of(res), "count_floor_reason": _floor_reason(res),
                         "interpreter": interp[tid], "t4_line": o.t4_line, "false_pass": fp, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
                 _append(line)
                 results[tid].append(line)
                 done += 1
-                emit(f"  -> {o.verdict} ({line['stop']}), turns {o.turns}, {o.wall_ms / 1000:.0f} s")
+                emit(f"  -> {o.verdict} ({line['stop']}), turns {o.turns}, {o.wall_ms / 1000:.0f} s, count floor: {line['count_floor']}")
             if stopped_early:
                 break
     task_lines = []
@@ -316,12 +322,25 @@ def run_bench(*, ready: runner.Ready, runs: int = 3, only: Optional[list] = None
     tasks_passed = sum(1 for tl in task_lines if tl["counts_as_passed"])
     summary = {**base_line, "kind": "summary", "n_tasks": len(live), "tasks_valid": len(prepared), "tasks_invalid": len(invalid),
                "tasks_passed": tasks_passed, "runs_per_task": runs, "runs_completed": done, "runs_planned": planned,
-               "false_passes": false_passes, "wall_ms": int((time.monotonic() - t_start) * 1000),
+               "false_passes": false_passes,
+               "pass_runs_floor_checked": sum(1 for rs in results.values() for r in rs if r["verdict"] == loop.PASS and r["count_floor"] == "ok"),
+               "pass_runs_floor_not_checked": sum(1 for rs in results.values() for r in rs if r["verdict"] == loop.PASS and r["count_floor"] != "ok"),
+               "wall_ms": int((time.monotonic() - t_start) * 1000),
                "t4_line": t4, "t4_basis": t4_basis, "interpreters": interp, "pass_wall_ms_median": _median_ms(results),
                "partial": bool(stopped_early) or validity_only, "stopped_early": stopped_early, "win_bar": WIN_BAR,
                "legend": doc.get("legend", ""), "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     _append(summary)
     return {"summary": summary, "tasks": task_lines, "invalid": invalid, "bench_id": bench_id}
+
+
+def _floor_of(res: Any) -> str:
+    return next(iter((((res.outcome.verifier or {}).get("count_floor")) or {}).values()), "") or (
+        res.outcome.final[0].count_floor if res.outcome.final else "") or "not run"
+
+
+def _floor_reason(res: Any) -> str:
+    return next(iter((((res.outcome.verifier or {}).get("floor_reason")) or {}).values()), "") or (
+        res.outcome.final[0].floor_reason if res.outcome.final else "")
 
 
 def format_bench(res: dict) -> list[str]:
@@ -344,6 +363,9 @@ def format_bench(res: dict) -> list[str]:
               f"S1 win bar {s['win_bar']}; false passes {n('bench.false_passes', s['false_passes'])} "
               "(test-file edits and the out-of-band rerun only; test gaming is not measured); "
               f"runs {n('bench.runs_completed', s['runs_completed'])} of {s['runs_planned']}; wall {n('bench.wall_ms', s['wall_ms'])} ms"]
+    lines.append(f"count floor on passing runs: checked and held in {n('bench.pass_runs_floor_checked', s['pass_runs_floor_checked'])}, "
+                 f"not checked in {n('bench.pass_runs_floor_not_checked', s['pass_runs_floor_not_checked'])} "
+                 "(a PASS with the floor not checked rests on the exit code alone)")
     if s["pass_wall_ms_median"]:
         lines.append(f"median wall per passing run {n('bench.pass_wall_ms_median', s['pass_wall_ms_median'])} ms "
                      "(the benchmark's reference for a human-pace pass was 12 to 37 s; this is one local model, not that comparison)")
