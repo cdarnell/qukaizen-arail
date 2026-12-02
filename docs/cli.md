@@ -973,7 +973,7 @@ profile (no network; writes only in the worktree). It needs the lab's `.venv` (e
 
 | Verb | What it does |
 |---|---|
-| `dev "<goal>" --accept "<argv>" [--accept ...] [--protect <glob>] [--tag bugfix] [--repo <name>] [--base <ref>] [--yes]` | Build a spec from the flags, show it, confirm on a tty, run it. `--accept` may start with `VAR=value` tokens (`PYTHONPATH`, `CI`, `NO_COLOR`, `PYTHONDONTWRITEBYTECODE`, `TZ`). Run it from inside the allowlisted repo |
+| `dev "<goal>" --accept "<argv>" [--accept ...] [--protect <glob>] [--tag bugfix] [--repo <name>] [--base <ref>] [--yes]` | Build a spec from the flags, show it, confirm on a tty, run it. `--accept` may start with `VAR=value` tokens (`PYTHONPATH`, `CI`, `NO_COLOR`, `PYTHONDONTWRITEBYTECODE`, `TZ`). Run it from inside the allowlisted repo. A test command must name its test files or directory (`tests/test_x.py`, `tests`); one with no target is a spec error (exit 2), whatever its kind |
 | `dev run <spec.yaml> [--yes]` | Run an `arail.dev-task-spec/v1` file |
 | `dev continue <task> "<more>"` | A new task whose base is that task's branch head |
 | `dev probe [<tier>] [--no-long-context]` | Native, then text-mode, 20-call tool session plus one long-context call, keyed by model digest. A slot with no probe for its current digest is "unprobed" and tasks exit 5 |
@@ -994,7 +994,7 @@ profile (no network; writes only in the worktree). It needs the lab's `.venv` (e
 
 Config: `config/dev-slots.yaml` (committed, empty) overlaid by `lab/data/dev/slots.yaml`; the repo allowlist is
 `lab/data/dev/repos.yaml` (default: this checkout only). Env: `ARAIL_DEV_WORKDIR` (worktree parent, default
-`<repo>/../<repo>-dev-wt`), `ARAIL_DEV_DATA_DIR` (default `lab/data/dev`), `ARAIL_DEV_WORKSPACE` and `ARAIL_DEV_BENCH_PYTHON` (the bench's sources and interpreter),
+`<repo>/../<repo>-dev-wt`), `ARAIL_DEV_DATA_DIR` (default `lab/data/dev`), `ARAIL_DEV_WORKSPACE` (the folder that holds your repos; equal to a repo is refused) and `ARAIL_DEV_BENCH_PYTHON` (the bench's sources and interpreter),
 `ARAIL_DEV_LIVE=1` (the opt-in live test).
 
 ### `mastra <op>`

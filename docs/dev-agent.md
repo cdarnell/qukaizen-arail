@@ -51,7 +51,9 @@ Setup, once (all under `lab/data/dev/`, git-ignored):
   allowlist and says whether it is the default. `qukaizen-pipeline` is refused by a code constant whatever the file says.
 * The **workspace root** is `ARAIL_DEV_WORKSPACE`, else `~/ProJects`: one function (`policy.workspace_for`) for every verb
   and the bench. The sandbox hides everything in it except the task worktree and the allowlisted repos. A repo that is not
-  inside it exits 5 (not run) instead of getting a profile built around its parent directory.
+  inside it exits 5 (not run) instead of getting a profile built around its parent directory. A root equal to the repo
+  itself is refused the same way ("the workspace root must be the folder that holds your repos"), because it hides no
+  sibling; `dev status` prints a warning when the root holds no git repo besides the allowlisted ones.
 
 ## How a task runs
 
@@ -70,10 +72,21 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
 * **What is protected** (the tools refuse to edit it, the verifier fails the task if it differs from base): the defaults
   (`conftest.py`, `pytest.ini`, `.pytest.ini`, `tox.ini`, `setup.cfg`, `pyproject.toml`, `ruff.toml`, `sitecustomize.py`,
   `usercustomize.py`, `package.json`, `tsconfig*.json`, `vitest`/`vite`/`jest`/`mocha`/`babel` config, `.github/**`), your
-  `protected:` globs, and every test an acceptance command of `kind: test` names: `tests/test_x.py::test_a` protects
-  `tests/test_x.py`, a directory protects `dir/**`, paths are read against the acceptance `cwd` and the base commit, and a
-  target that names nothing at the base commit is a spec error (exit 2), because a test that cannot be pinned cannot be
-  protected. A lint or build command's target is the code to change, so it is not protected.
+  `protected:` globs, and every test an acceptance command names. **Protection follows the command, not the `kind`
+  label:** a command whose runner is pytest, `python -m unittest`, vitest, jest, mocha or `node --test` is a test command
+  whatever its `kind`, and so is any command labelled `kind: test`. `tests/test_x.py::test_a` protects `tests/test_x.py`, a
+  directory protects `dir/**`, paths are read against the acceptance `cwd` and the base commit, and a target that names
+  nothing at the base commit, or is a symlink in git, is a spec error (exit 2), because a test that cannot be pinned cannot
+  be protected. **A test command with no positional target is a spec error** (`python -m pytest -q`, `-k add` only, or
+  `--rootdir=tests` alone): the runner would collect whatever it finds and the model could edit all of it, so name the test
+  files or the directory that holds them. Naming `tests/test_x.py` protects that file and every `conftest.py`, not the helper
+  modules it imports (`tests/helpers.py`): name the directory to protect its helpers. A file or directory named by an option
+  value is protected too: `-c`, `--config-file`, `--config`, `--rootdir`, `--confcutdir` (a missing path is a spec error),
+  `-p <module>` when it is a module in the repo, and `node --import`/`--require` when it is a repo file; `-p no:name` and an
+  installed plugin are left alone. A lint or build command that is not a test runner has a target that is the code to
+  change, so it is not protected. Not covered: a runner a repo adds in `repos.yaml` that this list does not know and that
+  is labelled `build` or `lint` (BUILD_LOG, "Architect feedback required"), and plugins or settings passed through
+  `-o addopts=...`.
 * **Only the acceptance commands end a task.** A reply with no tool call gets one re-prompt with the failing output;
   "done" is never accepted.
 * **Verify** is a separate process on a fresh worktree at the head commit, in the same sandbox. It is handed only where
@@ -169,8 +182,9 @@ and pass with the real fix, under the sandbox), then the unchanged loop and veri
 valid on this machine is `invalid`, never counted as failed. A task counts as passed at 2 of 3 runs. With n = 7 each
 task is 14 points and run-to-run noise is at least one task: read the count as a screen. S1's bar is 3 of 7, zero false
 passes. **"False passes" is narrow:** a run recorded PASS where a protected test file differs from the fixture's hash, or
-where the model's non-test, non-config changes alone, applied to a fresh parent with the pinned tests, do not pass the
-acceptance command. It does not measure test gaming by changes the checks cannot see, so a 0 does not settle the
+where the model's changes alone, applied to a fresh parent with the pinned tests, do not pass the acceptance command. The
+rerun leaves out every protected file, every test-tree file (`tests/**`, `test/**`, `__tests__`, `test_*.py`, `*_test.py`,
+`*.test.*`, `*.spec.*`) and every denied file, so a helper or a shadowing module written under `tests/` counts against the PASS. It does not measure test gaming by changes the checks cannot see, so a 0 does not settle the
 question. The bench prints the T4 line and how it was derived, the interpreter that ran each task's command, and the
 median wall per passing run. `arail-doctor` is dropped (its acceptance binds a loopback server); `arail-mode-toggle`
 replaced it by the mechanical rule in `bench/dev/select_replacement.py`. Results append to `lab/data/dev/bench.jsonl`. Rerun on every new model or loop change. The sources are read from
