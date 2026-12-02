@@ -29,7 +29,8 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | review | architect (review) | REVIEW.md | BLOCK, back to build | 2026-12-02 | 2026-12-02 | BLOCK (`5b4a3576`): B1 sandbox workspace derived from the repo's parent folder, B2 a false PASS is possible when an acceptance argument is `file::test` or a directory; 8 should-fix |
 | build (fix round 1) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | B1, B2, S1 to S8 and the item rulings implemented; 400 passed, 1 skipped; bench run 3 on the stand-in 2 of 7 (7 valid), 0 T4 stops, T2 is the binding stop |
 | review (round 2) | architect (review) | REVIEW.md | BLOCK, back to build | 2026-12-02 | 2026-12-02 | BLOCK (`47c1e9ca`): B1 closed; B2′ a false PASS is still possible when a test command has no positional target or is labelled a non-test kind; N1 to N3 should-fix |
-| build (fix round 2) | builder | BUILD_LOG.md | in progress | 2026-12-02 | — | — |
+| build (fix round 2) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | B2′ and N1 to N6 fixed; 429 passed, 1 skipped; bench validity 7 of 7; one item for the architect (unrecognised runners get no test protection) |
+| review (round 3, narrow) | architect (review) | REVIEW.md | in progress | 2026-12-02 | — | — |
 | test | qa | TEST_REPORT.md | pending | — | — | — |
 | ship | — | PR | pending (owner's call) | — | — | — |
 
