@@ -137,7 +137,11 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
   at least as many passed tests as the base commit had tests, and none failed.
 
   **What a PASS does not prove.** That the change is right beyond the inputs the tests use: a source edit can hardcode
-  them, special-case the test run, or (since the code under test runs inside the test runner) fake the runner's report.
+  them, special-case the test run, return a value whose `==` is always true (QA-L2: an `int` subclass with `__eq__` returning
+  `True` passes any `assert f(x) == y`; `node`'s `assert.strictEqual = () => {}` is the same shape; tracked as BACKLOG SF21),
+  or (since the code under test runs inside the test runner) fake the runner's report, or write the captured output of its own
+  run (it already controls everything it prints: the capture file is outside the writable directory, but the child holds the
+  descriptor, so this adds no power).
   That an oracle outside the test tree and the protected set is sound: a data file or a `src/` helper the test reads can
   be edited (the PASS line lists changed non-source files; name such files under `protected:`). That an UNKNOWN command's
   inputs are protected (`protection: owner-declared`: your `protected:` list stands behind it, not the machine). That the
@@ -189,20 +193,25 @@ prompt (T4, "server truncated"): Ollama cuts a prompt that overflows `num_ctx` s
 ## The boundary
 
 Every subprocess that runs model-influenced code (prepare, `run_check`, acceptance, the verifier) runs under a
-generated `sandbox-exec` profile (`arail.dev.sandbox`). The profile that ran is kept as `sandbox-profile.sb` (and the
-verifier's as `verify-sandbox-profile.sb`) in the task's folder under `lab/data/dev/tasks/<id>/`. What it enforces:
+generated `sandbox-exec` profile (`arail.dev.sandbox`). The profile is held in memory and handed to every run inline
+(`sandbox-exec -p`): no file the sandboxed code can write is ever read as policy (QA-H1), and captured output goes to a
+directory the profile does not make writable. The text that ran is kept as `sandbox-profile.sb` (and the verifier's as
+`verify-sandbox-profile.sb`) in the task's folder under `lab/data/dev/tasks/<id>/`. What it enforces:
 
 * **No network** (`deny network*`, loopback included). A task whose own tests need a socket, even a loopback one, is
   invalid in this sandbox by design. Beyond the network rule, `mach-lookup` is denied for the keychain daemon,
   LaunchServices, Apple Events, the pasteboard and the URL-session daemon (`MACH_DENY`), so `security` cannot reach the
   keychain and `open` cannot start a browser; pytest, node, git and `getpwuid` still run.
-* **Writes only** in the task worktree (never `.git`) and a per-task temp dir.
+* **Writes only** in the task worktree (never `.git`) and a per-task temp dir. The one terminal it may write to is the process's
+  own controlling tty, and a run has none (no other `/dev/ttys*`). An interrupt or timeout kills the child's whole process
+  group before the record is written.
 * **Reads:** file *contents* in the workspace root are denied except the task worktree and the allowlisted repos (a
   `stat` and a listing of the worktree still work, because pytest and git stat every entry). `qukaizen-pipeline` is
   unreadable under the workspace root and, by name, anywhere on the machine. Inside the allowed trees `.env*` (not
   `.env.example`), `secrets.env`, `*.pem`, `*.key`, `id_*`, `portal*.token` and `lab/data` are unreadable (`.env`-shaped
   files stay unreadable inside `.venv` and `node_modules` too; certificate bundles and `id_*` modules there do not).
-* **The environment** is scrubbed of `*_KEY`, `*_TOKEN`, `ANTHROPIC_*`, `GH_*` and friends. The tools add a path policy
+* **The environment** is scrubbed of `*_KEY`, `*_TOKEN`, `ANTHROPIC_*`, `GH_*`, `OP_*`, `*_PASS`, connection-string variables
+  such as `DATABASE_URL` and npm `_auth` variables, and friends. The tools add a path policy
   (`realpath` inside the worktree, deny globs in code) and redact every result. The model has no write-git tool: the loop
   commits, never the model, and never on `main`/`master`.
 
