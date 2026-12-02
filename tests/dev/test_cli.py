@@ -147,3 +147,29 @@ def test_arailctl_dev_arm_runs_this_checkout_and_exits_5_without_a_venv(tmp_path
     r2 = subprocess.run(["bash", str(REPO / "arailctl"), "dev", "--help"], capture_output=True, text=True, cwd=str(tmp_path),
                         env={**env, "PYTHON": sys.executable, "ARAIL_DEV_DATA_DIR": str(tmp_path)})
     assert r2.returncode == 0 and "exit codes" in r2.stdout
+
+
+@pytest.mark.skipif(not available(), reason="needs sandbox-exec")
+def test_verify_and_continue_work_from_a_finished_task(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path / "devdata"))
+    e = H.make_env(tmp_path)
+    from arail.dev import worktree
+    from arail.dev.spec import load_spec
+    monkeypatch.setattr("arail.dev.policy.load_allowlist", lambda *a, **k: e.allow)
+    monkeypatch.setattr("arail.dev.ledger.ledger_path", lambda: e.ledger)
+    spec = load_spec(H.spec_raw(), e.allow, now_slug="t")
+    probe = {"tool_mode": "native", "probe_digest": "sha256:x", "usable": True}
+    ready = runner.Ready(provider=FakeProvider(fix_add_script()), slot=e.slot, probe=probe)
+    monkeypatch.setattr(worktree, "default_workdir", lambda repo: e.ws / "wt-root")
+    res = runner.execute(spec, e.entry, ready, workdir_root=e.ws / "wt-root", workspace=e.ws, allowed_repos=[e.repo], ledger_path=e.ledger)
+    assert res.exit_code == 0
+    assert cli.main(["verify", spec.id]) == 0
+    assert '"verifier": "PASS"' in capsys.readouterr().out
+    # continue: a new task whose base is the old branch head, with the follow-up in its goal
+    ready2 = runner.Ready(provider=FakeProvider([turn("x")]), slot=e.slot, probe=probe)
+    monkeypatch.setattr(runner, "preflight_model", lambda *a, **k: ready2)
+    monkeypatch.setattr(runner, "execute", lambda spec2, repo, rdy, **kw: (_ for _ in ()).throw(AssertionError((spec2.base, spec2.goal, spec2.slug))))
+    with pytest.raises(AssertionError) as seen:
+        cli.main(["continue", spec.id, "also handle negative numbers", "--yes"])
+    base, goal, slug = seen.value.args[0]
+    assert base == res.record["pinned"]["repo"]["head_commit"] and "Follow-up:\nalso handle negative numbers" in goal and slug.endswith("-c2")
