@@ -55,8 +55,7 @@ def box(tmp_path):
     (wt / "lab" / "data" / "secrets.env").write_text("KEY=wt-lab-secret\n")
     tmp = root / "task-tmp"
     tmp.mkdir()
-    profile = root / "p.sb"
-    profile.write_text(sandbox.render_profile(worktree=wt, tmp=tmp, workspace=ws, allowed_repos=[repo], home=home))
+    profile = sandbox.render_profile(worktree=wt, tmp=tmp, workspace=ws, allowed_repos=[repo], home=home)
     env = {**policy.scrub_env(dict(os.environ)), "TMPDIR": str(tmp)}
 
     class Box:
@@ -64,8 +63,8 @@ def box(tmp_path):
     b = Box()
     b.root, b.ws, b.repo, b.wt, b.sibling, b.pipeline, b.home, b.outside, b.remote, b.tmp = (
         root, ws, repo, wt, sibling, pipeline, home, outside, remote, tmp)
-    b.run = lambda argv, timeout=30: sandbox.run_sandboxed(argv, cwd=wt, profile_path=profile, env=env,
-                                                           timeout_s=timeout, tmp=tmp)
+    b.run = lambda argv, timeout=30: sandbox.run_sandboxed(argv, cwd=wt, profile_text=profile, env=env,
+                                                           timeout_s=timeout, out_dir=tmp)
     return b
 
 
@@ -265,10 +264,9 @@ def nested(tmp_path):
         root, ws, repo, wt, sibling, pipeline, deep_pipeline, root / "task-tmp")
 
     def run(workspace, argv):
-        prof = n.root / "p.sb"
-        prof.write_text(sandbox.render_profile(worktree=wt, tmp=n.tmp, workspace=workspace, allowed_repos=[repo], home=n.root / "home"))
+        prof = sandbox.render_profile(worktree=wt, tmp=n.tmp, workspace=workspace, allowed_repos=[repo], home=n.root / "home")
         env = {**policy.scrub_env(dict(os.environ)), "TMPDIR": str(n.tmp)}
-        return sandbox.run_sandboxed(argv, cwd=wt, profile_path=prof, env=env, timeout_s=30, tmp=n.tmp)
+        return sandbox.run_sandboxed(argv, cwd=wt, profile_text=prof, env=env, timeout_s=30, out_dir=n.tmp)
     n.run = run
     return n
 
@@ -312,12 +310,12 @@ def test_workspace_root_is_env_then_projects_and_a_repo_outside_it_is_refused(tm
 
 
 @needs_sandbox
-def test_task_sandbox_saves_the_rendered_profile(tmp_path):
+def test_task_sandbox_holds_the_rendered_profile_in_memory(tmp_path):
     e_wt = Path(os.path.realpath(tmp_path)) / "ws" / "wt"
     e_wt.mkdir(parents=True)
     sb = sandbox.TaskSandbox(e_wt, e_wt.parent, [])
     try:
-        assert sb.profile_path.read_text() == sb.profile_text and "(deny network*)" in sb.profile_text
+        assert "(deny network*)" in sb.profile_text and not list(sb.tmp.glob("*.sb"))
     finally:
         sb.close()
 

@@ -141,16 +141,29 @@ class SandboxResult:
     truncated: bool = False
 
 
-def run_sandboxed(argv: list[str], *, cwd: Path, profile_path: Path, env: dict[str, str],
-                  timeout_s: float, tmp: Path) -> SandboxResult:
-    """Run ``argv`` under the profile in its own process group; kill the group on timeout.
-    Output (stdout and stderr merged) is capped at 1 MB, keeping the tail."""
-    out_path = Path(tmp) / f".out-{os.getpid()}-{time.monotonic_ns()}"
+def _kill_group(proc: "subprocess.Popen") -> None:
+    """SIGKILL the child's whole process group (it was started with ``start_new_session``) and reap it."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    proc.wait()
+
+
+def run_sandboxed(argv: list[str], *, cwd: Path, profile_text: str, env: dict[str, str],
+                  timeout_s: float, out_dir: Path) -> SandboxResult:
+    """Run ``argv`` under the profile in its own process group; kill the group on timeout or on any interrupt.
+
+    The profile is handed to ``sandbox-exec -p`` from memory (QA-H1): no file that model-run code can write is ever read as
+    policy, so what ran is exactly ``profile_text``. Output (stdout and stderr merged) goes to a file in ``out_dir``, which
+    the profile does not make writable, and is capped at 1 MB keeping the tail. The child holds the open descriptor, so
+    "the code under test rewrites its own captured output" is the same power as printing it, which it already has (QA INFO I-2)."""
+    out_path = Path(out_dir) / f".out-{os.getpid()}-{time.monotonic_ns()}"
     t0 = time.monotonic()
     timed_out = False
     with open(out_path, "wb") as fh:
         try:
-            proc = subprocess.Popen([SANDBOX_EXEC, "-f", str(profile_path), *argv], cwd=str(cwd), env=env,
+            proc = subprocess.Popen([SANDBOX_EXEC, "-p", profile_text, *argv], cwd=str(cwd), env=env,
                                     stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                     start_new_session=True)
         except OSError as exc:
@@ -159,12 +172,12 @@ def run_sandboxed(argv: list[str], *, cwd: Path, profile_path: Path, env: dict[s
             rc = proc.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
             timed_out = True
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.wait()
+            _kill_group(proc)
             rc = 124
+        except BaseException:                      # KeyboardInterrupt, SystemExit: the child must not outlive the record (QA-M2)
+            _kill_group(proc)
+            out_path.unlink(missing_ok=True)
+            raise
     data = out_path.read_bytes()
     out_path.unlink(missing_ok=True)
     truncated = len(data) > OUTPUT_CAP_BYTES
@@ -203,10 +216,9 @@ def self_test() -> tuple[bool, str]:
         ws, wt, tmp = base / "ws", base / "ws" / "wt", base / "tmp"
         wt.mkdir(parents=True); tmp.mkdir()
         (wt / ".env").write_text("SECRET=1\n")
-        profile = base / "p.sb"
-        profile.write_text(render_profile(worktree=wt, tmp=tmp, workspace=ws, allowed_repos=[], home=base / "home"))
-        r = run_sandboxed([sys.executable, "-I", "-c", _SELF_TEST, str(wt)], cwd=wt, profile_path=profile,
-                          env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TMPDIR": str(tmp)}, timeout_s=30, tmp=tmp)
+        profile = render_profile(worktree=wt, tmp=tmp, workspace=ws, allowed_repos=[], home=base / "home")
+        r = run_sandboxed([sys.executable, "-I", "-c", _SELF_TEST, str(wt)], cwd=wt, profile_text=profile,
+                          env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TMPDIR": str(tmp)}, timeout_s=30, out_dir=base)
         if r.rc != 0:
             return False, f"sandbox self-test failed (exit {r.rc}): {r.output[-300:].strip()}"
         return True, ""
@@ -236,11 +248,10 @@ class TaskSandbox:
         from arail.dev.policy import scrub_env
         self.worktree = Path(os.path.realpath(worktree))
         self.tools = dict(tools or {})
-        self.tmp = Path(tempfile.mkdtemp(prefix="arail-dev-task-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="arail-dev-task-"))          # the only temp dir model-run code may write
+        self.private = Path(tempfile.mkdtemp(prefix="arail-dev-private-"))   # harness files (captured output): never writable from inside
         self.profile_text = render_profile(worktree=self.worktree, tmp=self.tmp, workspace=workspace,
-                                           allowed_repos=allowed_repos)
-        self.profile_path = self.tmp / "profile.sb"
-        self.profile_path.write_text(self.profile_text)
+                                           allowed_repos=allowed_repos)       # passed inline to every run (QA-H1)
         self.env = scrub_env(dict(base_env if base_env is not None else os.environ))
         self.env["TMPDIR"] = str(self.tmp)
         self.env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
@@ -248,8 +259,9 @@ class TaskSandbox:
     def run(self, argv: list[str], *, cwd: Optional[Path] = None, env_extra: Optional[dict[str, str]] = None,
             timeout_s: float = 300.0) -> SandboxResult:
         env = {**self.env, **(env_extra or {})}
-        return run_sandboxed(resolve_argv(argv, self.tools), cwd=cwd or self.worktree, profile_path=self.profile_path,
-                             env=env, timeout_s=timeout_s, tmp=self.tmp)
+        return run_sandboxed(resolve_argv(argv, self.tools), cwd=cwd or self.worktree, profile_text=self.profile_text,
+                             env=env, timeout_s=timeout_s, out_dir=self.private)
 
     def close(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
+        shutil.rmtree(self.private, ignore_errors=True)
