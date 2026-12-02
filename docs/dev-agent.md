@@ -97,14 +97,22 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
     `log_cli_level`, `log_level`, `xfail_strict`**: `addopts`, `pythonpath`, `python_files` and `testpaths` can load code or
     change collection, so put them in a protected config file.
   * A warning at spec load says when a test target sits on the code you asked to change (`src`), since the task then cannot pass.
-* **New files cannot take another module's name.** `write_file` refuses, and the verifier fails (`FAIL`, reason `shadows installed
-  module <name> (<path>)`), a path the model adds when its top-level module name, under any import root of the acceptance
-  command (its `cwd`, each `PYTHONPATH` entry, each directory that holds a protected test target), is a standard-library module,
-  a module installed for the acceptance interpreter (asked with `python -I` outside the worktree), or the module a `python -m`
-  command runs (`pytest.py`, `src/pytest.py`, `src/pluggy.py`, `py_compile.py`, `src/ruff.py`, a new package `_pytest/`). The
-  same refusal applies to any path with a `node_modules` component and to a path under `*.dist-info` or `*.egg-info` (a pytest
-  entry-point plugin). If the module probe cannot run, the verdict is `FLAKY`, not `PASS`. There is no rename tool; a path under an existing
-  package is not a new top-level name.
+* **A new file may not take the name of a standard-library or installed module, or of the module a `python -m` command runs, on the
+  acceptance command's import path.** `write_file` refuses, and the verifier fails (`FAIL`, reason `shadows installed module
+  <name> (<path>)`), a path the model adds when its top-level module name, under an import root the harness can name, is such a
+  module. The roots checked are the acceptance `cwd`, each `PYTHONPATH` entry and each directory that holds a protected test
+  target; in addition (R4-S1) an added `X.py`, or a new package `X/__init__.py`, is checked **anywhere in the tree** when its
+  parent directory is not a regular package at head (a file inside a package cannot shadow a top-level name). "Installed" is asked
+  of the acceptance interpreter with `python -E`, outside the worktree, with your real `HOME`, so a user site-packages directory
+  counts; a bare `python` resolves to the repo's configured interpreter, as the sandbox resolves it. Examples refused: `pytest.py`,
+  `src/pytest.py`, `src/pluggy.py`, `lib/colorsys.py`, `a/wave.py`, `py_compile.py`, `src/ruff.py`, a new package `_pytest/`. The same
+  refusal applies to any path with a `node_modules` component and to a path under `*.dist-info` or `*.egg-info` (a pytest
+  entry-point plugin). A **new top-level module that takes the name of an existing repo module** under any checked root (`calc.py`
+  beside `src/calc.py`, a new `src/calc/` package) is refused too (R4-S2, reason `shadows repo module <name> (<path>)`); a test-tree
+  file is exempt, since the verdict ignores it. If the module probe cannot run, the verdict is `FLAKY`, not `PASS`. There is no rename
+  tool; a path under an existing package is not a new top-level name. **Not checked:** which directories a repo's configuration adds
+  at run time (`pythonpath` in a config file, an editable install's `.pth`) are not read, so the repo-module rule covers only the
+  roots above; the stdlib and installed rule does not depend on them, because it applies wherever the file sits.
 * **Only the acceptance commands end a task.** A reply with no tool call gets one re-prompt with the failing output;
   "done" is never accepted.
 * **Verify** is a separate process, in the same sandbox. It is handed only where things are and the spec's digest; it reads
@@ -117,13 +125,31 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
   plugin under `tests/` cannot decide a PASS, and a real fix plus a new `tests/test_new.py` is still `PASS`. `PASS` needs the
   loop and the verifier both at exit 0, protected files byte-identical to base, no shadowing file, and a clean task tree.
   Tampering and shadowing are `FAIL`; any disagreement is `FLAKY`; a verifier that cannot answer is never `PASS`.
-* **What a PASS does not prove.** It proves that the acceptance commands exit 0 on base plus your non-test changes, and that the
-  files the machine could name were not touched. It does not prove: that the tests passed for the right reason (a source edit
-  that special-cases the test, or `os._exit(0)` at import, exits 0: the loop does not require a test count above zero); that the
-  oracle is sound when it lives outside the test tree and the protected set (a data file or a helper under `src/` the test reads;
-  name it under `protected:`); that an UNKNOWN command's inputs are protected (that is `protection: owner-declared`); that
-  nothing outside the list above can change the runner's behaviour; or anything about code the acceptance commands do not run.
-  Read the diff of a PASS before you merge it.
+* **What a PASS proves.** The acceptance commands exit 0 on a fresh checkout of the base commit plus the model's changes
+  outside the test tree, the protected files, and the denied files. The protected files are byte-identical to base. No new
+  file shadows the runner or a module on the checked import path. For pytest, `node --test` and vitest, the runner reported
+  at least as many passed tests as the base commit had tests, and none failed.
+
+  **What a PASS does not prove.** That the change is right beyond the inputs the tests use: a source edit can hardcode
+  them, special-case the test run, or (since the code under test runs inside the test runner) fake the runner's report.
+  That an oracle outside the test tree and the protected set is sound: a data file or a `src/` helper the test reads can
+  be edited (the PASS line lists changed non-source files; name such files under `protected:`). That an UNKNOWN command's
+  inputs are protected (`protection: owner-declared`: your `protected:` list stands behind it, not the machine). That the
+  test count was checked for a command marked `count_floor: not checked`. Anything about code the acceptance commands do not
+  run. **A PASS is a branch for you to review as a diff; `dev` never merges it.**
+
+  **The count floor** (R4-B1). The verifier runs the acceptance commands on base itself for a baseline (the loop's own baseline
+  is not read), then reruns them on base plus the changes. For pytest, `node --test` (TAP or the spec reporter), vitest, jest
+  and mocha, whose base run printed a summary, PASS needs a summary on the rerun with `failed == 0` and `passed >= base passed +
+  base failed`, read only from the runner's **final** summary line; `skipped`, `xfailed`, `xpassed`, `deselected` and `todo` are
+  never passed. A rerun below that is `FAIL` with the reason "the runner reported <p> passed, <f> failed; base had <n> tests
+  (<bp> passed, <bf> failed): tests were skipped, xfailed or not run", and the loop applies the same rule, so it never stops on
+  such a result and the model gets that sentence as feedback. A command whose output the harness does not read (a `node <file>` or
+  `python <file>` script, a static check, an UNKNOWN command, **unittest**, which prints its count to a line this harness does not
+  parse) is marked `count_floor: not checked (<reason>)` on the PASS line, in the record and in `dev report`. The PASS line and the
+  record also list every changed file outside the source extensions (`.py .pyi .ts .tsx .js .jsx .mjs .cjs`) as "tests may read
+  these: check them". Only pytest and `node --test` have been run through the loop; the vitest, jest and mocha summaries are parsed from fixture text and have not been run. Residual, filed as SF16 and SF17: code under test can print a summary and exit, rewrite the runner's
+  report, or special-case the inputs; no exit-code or count check closes that.
 
 Verdicts: `PASS`, `FLAKY`, `FAIL`, `ALREADY_PASSING` (the commands pass at base; nothing to do), `ESCALATION_NEEDED`
 (a trigger fired; in S1 there is nowhere to escalate to), `STOPPED_CAP`, `REFUSED`, `REFUSED_HALTED` (hold-all-agents is
