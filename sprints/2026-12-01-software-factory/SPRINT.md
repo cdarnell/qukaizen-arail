@@ -36,7 +36,9 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | build (fix round 4) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | R4-B1 count floor and R4-S1 to S4 built; 610 passed, 1 skipped, 4 strict xfail; bench validity 7 of 7; bench run 4 on the stand-in 1 of 7 (runs 1 to 3 were 2 of 7), count floor checked and held on all 3 passing runs |
 | review (round 5, narrow) | architect (review) | REVIEW.md | done | 2026-12-02 | 2026-12-02 | WEAK_PASS (`334ed005`): R4-B1 closed; R5-A1 to A4 asked before merge (two false-FAIL shapes, a mislabelled count_floor on failed runs, a shadow gap); bench run 4's drop judged model variance from the kept branches; no further architect round needed |
 | build (review asks) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | R5-A1 to A4 and I1 to I5 built, `edit_fail_reason` added; 654 passed, 1 skipped, 5 strict xfail; bench validity 7 of 7 |
-| test | qa | TEST_REPORT.md | in progress | 2026-12-02 | — | — |
+| test | qa | TEST_REPORT.md | FAIL, back to build | 2026-12-02 | 2026-12-02 | FAIL (`b29bb587`): QA-H1 the sandbox profile sits in the task's writable temp dir, so model-run code can rewrite it and later runs are unconfined; QA-H2 a sourceless `.pyc` or a C extension written by model-run code gives a false PASS (shadow guard only checks `.py`); 4 medium, 6 low; 15 strict xfails filed in `tests/dev/test_qa_s1.py`; full ARAIL suite 61 failed, none from this branch |
+| build (fix round 5, QA findings) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | QA-H1, H2, M1 to M4, L1, L3 to L6 fixed (profile passed inline, compiled or binary files in the verdict tree are a FAIL); QA-L2 left as a documented residual (SF21); SF20 to SF23 filed; 756 passed, 1 skipped, 6 xfailed; bench validity 7 of 7; real SIGINT not rerun; two QA tests rewritten by the builder, for QA to check |
+| test (round 2, narrow) | qa | TEST_REPORT.md | in progress | 2026-12-02 | — | — |
 | ship | — | PR | pending (owner's call) | — | — | — |
 
 ## Decisions log
