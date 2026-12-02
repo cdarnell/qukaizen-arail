@@ -35,8 +35,8 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | review (round 4, narrow) | architect (review) | REVIEW.md | BLOCK, back to build | 2026-12-02 | 2026-12-02 | BLOCK (`5af5dc87`): R3-B1 to B3 closed; R4-B1 a run where every test is skipped or xfailed counts as PASS; ruling: passed-test count floor against a baseline; R4-S1 to S4 should-fix; enumeration stops at the test harness, the rest is documented and filed before S3 |
 | build (fix round 4) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | R4-B1 count floor and R4-S1 to S4 built; 610 passed, 1 skipped, 4 strict xfail; bench validity 7 of 7; bench run 4 on the stand-in 1 of 7 (runs 1 to 3 were 2 of 7), count floor checked and held on all 3 passing runs |
 | review (round 5, narrow) | architect (review) | REVIEW.md | done | 2026-12-02 | 2026-12-02 | WEAK_PASS (`334ed005`): R4-B1 closed; R5-A1 to A4 asked before merge (two false-FAIL shapes, a mislabelled count_floor on failed runs, a shadow gap); bench run 4's drop judged model variance from the kept branches; no further architect round needed |
-| build (review asks) | builder | BUILD_LOG.md | in progress | 2026-12-02 | — | — |
-| test | qa | TEST_REPORT.md | pending | — | — | — |
+| build (review asks) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | R5-A1 to A4 and I1 to I5 built, `edit_fail_reason` added; 654 passed, 1 skipped, 5 strict xfail; bench validity 7 of 7 |
+| test | qa | TEST_REPORT.md | in progress | 2026-12-02 | — | — |
 | ship | — | PR | pending (owner's call) | — | — | — |
 
 ## Decisions log
