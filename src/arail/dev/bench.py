@@ -146,6 +146,12 @@ def validity_check(p: Prepared, scratch: Path, ws: Optional[Path] = None) -> dic
             res["reason"] = ("the real fix changes files the verifier's verdict tree leaves out (test tree, protected or denied): "
                              + ", ".join(left_out) + "; the task cannot pass under the round 3 rule")
             return res
+        from arail.dev.shadow import compiled_reason
+        refused = [why for s in p.task["fix_source"]
+                   for why in [compiled_reason(s["path"], worktree.blob_bytes(p.clone, p.task["fix"], s["path"]))] if why]
+        if refused:
+            res["reason"] = "the real fix would be refused by the verifier's compiled-module rule (QA-H2): " + refused[0]
+            return res
         for s in p.task["fix_source"]:
             _git(vdir, "checkout", "--quiet", p.task["fix"], "--", s["path"])
         r2 = accept.run_one(sb, a, vdir)

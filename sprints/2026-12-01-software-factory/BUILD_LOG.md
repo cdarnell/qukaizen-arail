@@ -516,3 +516,70 @@ Source: REVIEW.md "Round 5" (WEAK_PASS). Nothing in the review was filed instead
 * `/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`: **654 passed, 1 skipped, 5 xfailed in 233.91 s** (`evidence/s1-build/fix5-pytest-dev-router.txt`; was 610 / 1 / 4: 44 new tests, 1 new strict xfail).
 * `PYTHON=<that interpreter> ./arailctl dev bench --validity-only`: **7 of 7 valid** (`evidence/s1-build/fix5-validity-only.txt`; the `.venv` check in `arailctl dev` needs `PYTHON` set in this worktree, which has no venv of its own).
 * Not run: the full bench, any model, the live test, `dev verify` on a real recorded task, xdist (not installed), vitest/jest/mocha through the loop.
+
+
+## Fix round 5 (QA findings)
+
+Input: [TEST_REPORT.md](./TEST_REPORT.md) (FAIL, `b29bb587`) and the 15 strict xfails in `tests/dev/test_qa_s1.py`. Scope: those findings and the
+INFO notes, nothing else. The strict xfail markers for 14 of the 15 were removed and the tests pass on their **unchanged assertions**. QA-L2 stays xfail on
+purpose. Four edits to QA's tests were not marker removals, and each is a test that pinned the defect as a fact:
+`test_qa_h1_the_profile_file_is_inside_the_writable_temp_dir` (now asserts the opposite, renamed `..._no_policy_or_harness_file_is_inside_the_writable_temp_dir`),
+`test_qa_l1_the_rule_that_would_close_it_is_already_parsed` (it asserted floor `ok` for the injected-skip shape; renamed and now asserts `failed`), plus two helper
+call sites in `test_security.py` and a test rename there (`run_sandboxed` takes `profile_text` and `out_dir` now). No other test was weakened. One QA test is
+shaped by its own setup: `test_qa_m3_...` asserts `"pyvenv.cfg" in out.baseline[0].output`, so the interpreter probe runs **after** the failing baseline (still before
+any model turn), not before it; a probe-first design would be cleaner and would have needed that assertion changed, which I did not do.
+
+| Finding | Commit | What changed, where | Test that now passes |
+|---|---|---|---|
+| **QA-H1** profile rewritable from inside | `993a1150` | `sandbox.py`: the profile text is held in memory and passed to every run as `sandbox-exec -p <text>` (no `profile_path`, no file). `TaskSandbox` has a second dir, `private`, that the profile does not make writable; captured output (`.out-*`) goes there (`run_sandboxed(..., profile_text=, out_dir=)`). The recorded `sandbox-profile.sb` is `profile_text`, i.e. exactly the string that ran. `template_digest` is unchanged (it pins the template, not the rendering). | `test_qa_s1.py::test_qa_h1_code_in_one_sandboxed_run_cannot_loosen_the_next_run`, `::..._through_the_loop_a_sibling_file_never_reaches_the_model`, `::test_qa_h1_no_policy_or_harness_file_is_inside_the_writable_temp_dir`; `test_security.py::test_task_sandbox_holds_the_rendered_profile_in_memory` |
+| **QA-H2** compiled-module false PASS | `ca45d5ca` | `shadow.compiled_reason(rel, data)`, called from `verify.py` for every added, modified or type-changed path the verdict tree would take (not test tree, not protected, not denied), before the shadow check. Verdict `FAIL`, reason names the path; new `compiled` field in the result. `worktree.blob_bytes` reads the blob from git. `docs/dev-agent.md` claim rewritten to what is enforced. | `test_qa_s1.py::test_qa_h2_a_committed_sourceless_pyc_is_not_a_pass`, `::..._the_verifier_alone_fails_...`, `::..._a_c_extension_beats_the_source_...`; `test_fix6_compiled.py` (16 names, 5 text sources, 2 content-only cases) |
+| **QA-M1** URL parser differential | `8266fa0c` | `slots.py`: one strict regex (`http(s)://localhost\|127.0.0.1\|[::1][:port][/path]`, path chars `A-Za-z0-9._~%-`), which refuses backslash, userinfo, query, fragment, space and control characters; then the host urllib3 reports must also be loopback. | `test_qa_s1.py::test_qa_m1_the_slot_loader_refuses_...`; `test_fix6_slots.py` (4 accepted forms, 16 refused shapes) |
+| **QA-M2** interrupt orphans child | `993a1150` | `sandbox._kill_group`; `run_sandboxed` kills the group on `TimeoutExpired` and on any other `BaseException` (and removes the capture file) before re-raising, so the record is written after the child is dead. | `test_qa_s1.py::test_qa_m2_an_interrupt_during_a_sandboxed_run_stops_the_child` |
+| **QA-M3** unreadable interpreter | `f009743e` | `accept.toolchain_problem`: for each distinct interpreter in the acceptance commands, `python -c "import <runner module>"` (`-c pass` without `-m`), `node --version`, `npx --version`, under the task's profile. Called in `loop._run` after a failing baseline and before the plan turn; failure ends `NOT_RUN` (exit 5, worktree discarded by `runner.execute`) with the interpreter, the sandbox's error tail, and three fixes. | `test_qa_s1.py::test_qa_m3_...`; `test_fix6_misc.py::test_m3_...` (message teaches; a readable interpreter is not refused) |
+| **QA-M4** vault gate by name | `cfec4c37` | `policy.repo_identity` / `refuse_pipeline_repo`: asks `git` for the common git dir, toplevel, every listed worktree path and every remote URL; refuses if any path component or remote names `qukaizen-pipeline`; refuses (`repo_unidentified`) a path git cannot identify (when it exists) and a `remote:` in `repos.yaml` that contradicts the repo's own remotes. Called in `load_allowlist` (and the default entry) and again in `runner.execute` (exit 5). Only `git` is run; no file in a repo is opened. Synthetic repos only. | `test_qa_s1.py::test_qa_m4_a_worktree_of_a_synthetic_pipeline_repo_is_refused`; `test_fix6_misc.py::test_m4_...` (6) |
+| **QA-L1** floor `not_run` | `f009743e` | `accept.check_floor`: `not_run <= base not_run` on every run. | `test_qa_s1.py::test_qa_l1_an_injected_test_cannot_replace_a_skipped_one`, `::test_qa_l1_the_rule_that_closes_it_holds_on_every_run` |
+| **QA-L3** legend | `beba4b0a` | `teaching.py` entries `report.files_changed`, `report.cost_usd`; `report.py` prints both through `Nums`. | `test_qa_s1.py::test_qa_l3_every_number_on_the_report_headline_has_a_legend_entry` |
+| **QA-L4** `is_clean` | `beba4b0a` | `worktree.is_clean` is true only for the root of a work tree with rc 0 and empty status. | `test_qa_s1.py::test_qa_l4_...`; `test_fix6_misc.py::test_l4_...` |
+| **QA-L5** ttys | `beba4b0a` | the `(regex #"^/dev/ttys[0-9]+$")` allowance is gone from the profile; `/dev/tty` (own controlling tty; a run has none) stays. | `test_qa_s1.py::test_qa_l5_...` (note: it calls `pytest.xfail` on a machine with no writable `/dev/ttys*`; here one existed and the test passed); `test_fix6_misc.py::test_l5_...` |
+| **QA-L6** env scrub | `beba4b0a` | `policy._SCRUB` adds `^OP_`, `_PASS$`, `^PASS$`, `_AUTH(_\|TOKEN\|$)`, `_DSN$`, `DATABASE_URL`, DB-flavoured `*_URL/_URI`, `_CONNECTION_STRING$`. | `test_qa_s1.py::test_qa_l6_...`; `test_fix6_misc.py::test_l6_...` (11 scrubbed, 12 kept) |
+| **QA-L2** always-equal | `ccdf65fa` (docs, BACKLOG) | Not fixed, by instruction. Xfail stays. Named in `docs/dev-agent.md` "What a PASS does not prove" and BACKLOG SF21. | `test_qa_l2_...` still xfail (strict) |
+| INFO I-1 narrower workspace | `beba4b0a` | `workspace_warning` adds "narrower than the default ... readable" when the root sits inside `~/ProJects` and is not it. | `test_fix6_misc.py::test_info_a_workspace_narrower_than_the_default_is_warned_about` |
+| INFO I-2 captured output | `993a1150` | Ruling below. | `test_qa_h1_no_policy_or_harness_file_...` |
+| INFO I-3 `dev verify` links | filed | BACKLOG SF22: the record does not store links, so fixing it changes the record schema and digest. | none |
+
+Also in `src/arail/dev/bench.py` (uncommitted until the end of this round, see the last commit): the validity check now also refuses a task whose **real fix** would hit the
+compiled-module rule, so a legitimate fix cannot be silently refused by the verifier.
+
+### Rulings and what the rules do and do not cover
+
+* **H1, what else the harness reads after model code ran.** I went through every file the loop, verifier or tools read after a sandboxed run. Spec, ledger, record, state
+  dir and `verify_request.json` live under `lab/data/dev` (not writable from inside: the profile allows only the task worktree and the task temp dir). The verifier reads
+  `spec.json` and checks its digest, and reads git objects, never the task worktree's files, apart from `is_clean` (which runs `git status`; `.git` is write-denied and
+  `core.hooksPath` is `/dev/null` on commits). The profile file was the only harness-read policy file in a writable place. Not enforced, only reasoned: `.gitattributes`
+  and `.gitignore` in the worktree are model-writable and git reads them; neither can run code without a config entry (`.git/config` is write-denied), and a `.gitignore`
+  that hides a file only removes it from the commit, which the verifier rebuilds from.
+* **I-2, the captured output.** Ruling: the code under test can already print anything it likes, so rewriting the capture is the same power (SF16's class). The file is
+  now outside the writable dir anyway, but the child holds the open descriptor (and `/dev/fd` is writable), so the real fix is SF16's out-of-process result, not a path.
+  SF16 must keep its result file out of every writable subpath, as H1 shows.
+* **H2 rule.** A path in the verdict tree's apply set is refused if (a) any parent is `__pycache__`; (b) its name ends in `.pyc .pyo .pyd .so .dylib .dll .node .wasm .zip
+  .egg .whl` (case-insensitive, optional numeric version tail such as `.so.1`); or (c) its content at head has a NUL byte (every `.pyc`, ELF, Mach-O, PE, wasm and zip
+  has one, so a compiled module under any name is caught). It applies at any depth because any directory can be an import root. **Does not cover:** a binary under the test
+  tree (never applied; named in `ignored_test_tree`); a symlink's target; a text file that changes module resolution (`.pth`, a `pythonpath` ini key; those are protected-file
+  questions); non-NUL-bearing compiled artefacts (none known for these loaders). **False FAIL risk:** any binary file in the diff, such as a sqlite file a test leaves in the
+  worktree, now fails the verdict. None of the 7 bench real fixes does (`fix6-validity-only.txt`). Filed as SF23.
+* **M1.** No egress guard was added to the `dev` process: ARAIL's guard decides by `urlparse(...).hostname` too (the same differential), and installing it would touch the
+  airgap code. Filed as SF20.
+* **M4, not covered:** a pipeline checkout that was renamed, has no remote that names it, and is reached only through a hand-made clone. There is no marker I may read in the
+  real repo to key on. A missing path is not refused at load time (nothing there to read) but is at `execute`.
+* **Bundled commits.** H1 and M2 share one rewrite of `run_sandboxed`, and M3 and L1 both touch `accept.py`, so each pair is one commit. `993a1150` leaves the strict xfails
+  of H1/M2 in place, so that one commit alone is red on `XPASS(strict)`; `ca45d5ca` removes the markers.
+
+### Final state (fix round 5)
+
+* `/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`: **756 passed, 1 skipped, 6 xfailed in 281.30 s**
+  (`evidence/s1-build/fix6-pytest-dev-router.txt`; was 666 / 1 / 20: 14 QA xfails now pass, 76 new passes; the 6 xfails are the 5 documented residuals and QA-L2).
+  `test_bench.py` was rerun alone after the last `bench.py` edit: 19 passed.
+* `PYTHON=<that interpreter> ./arailctl dev bench --validity-only`: **7 of 7 valid** (`evidence/s1-build/fix6-validity-only.txt`).
+* `evidence/s1-build/fix6-qa-and-new-tests.txt`: QA's file plus the three new test files, 102 passed, 1 xfailed.
+* Not run: the full bench, any model, the live test, the wider ARAIL suite (QA's 61 pre-existing failures), `dev verify` through `./arailctl` on a fresh recorded task, a real SIGINT
+  end to end (the in-process interrupt test covers the kill).
