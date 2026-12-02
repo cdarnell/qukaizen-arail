@@ -327,3 +327,195 @@ before PASS:
 6. S2, S3, S5, S6, S7 and S8 either fixed or filed in BACKLOG with triggers, and the docs corrected to match the profile.
 7. Add the three unanticipated debt items to ARCHITECTURE.md's tech-debt section.
 8. Re-review. B1 and B2 alone are a narrow re-review: the profile and protected-set tests plus the diff.
+
+---
+
+# Round 2 (fix round 1 re-review)
+
+**Date:** 2026-12-01
+**Build:** [BUILD_LOG.md](./BUILD_LOG.md) "Fix round 1" at `0c597a17`; branch head reviewed `55fb3f6f` (diff `5b4a3576..55fb3f6f`)
+**Architecture:** [ARCHITECTURE.md](./ARCHITECTURE.md) at `10586971`
+
+## Verdict: BLOCK
+
+B1 is closed: I re-ran my round-1 reproduction on this worktree and six new layouts, and the boundary held in every one an
+operator would set up by accident. **B2 is not closed.** The fix handles the token shapes I named in round 1 (node id,
+directory, missing path). Two ordinary acceptance shapes still give a false PASS end to end, with the loop and the
+independent verifier both saying PASS and the source left unfixed:
+
+1. a `kind: test` command with **no positional target** (`python -m pytest -q`, or `-k add` only, or `--rootdir=tests`);
+2. a pytest command labelled **`kind: lint` or `kind: build`**.
+
+Both are small to fix, and the re-review that follows can be narrow (the spec loader, its tests, and the docs paragraph).
+Everything else in the work order is done, or filed with a trigger, to the standard I asked for. The fix round is good
+work. The red-first evidence and the run 3 write-up are what I want to see.
+
+## What I verified myself
+
+* `/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`:
+  **400 passed, 1 skipped in 109 s.** Same as BUILD_LOG (`fix1-pytest-dev-router.txt`). The skip is the opt-in live test.
+* Probes with harmless synthetic files under a fresh temp dir, using the builder's `policy.workspace_for`,
+  `sandbox.TaskSandbox`, `spec.load_spec` and, for the end-to-end cases, the loop with `FakeProvider` and the test suite's
+  own `cheating_script()`. The scripts are in my session scratchpad and are not committed. I did not open any file in
+  `qukaizen-pipeline`, `.env` or `lab/data/secrets.env`. The pipeline cases use a synthetic directory with that name.
+* Read the whole diff for `policy.py`, `sandbox.py`, `spec.py`, `verify.py`, `loop.py`, `provider.py`, `tools.py`,
+  `record.py`, `runner.py`, `cli.py`, `bench.py`, `bench/dev/select_replacement.py`, `tasks.yaml`, the docs and BACKLOG
+  changes, and the new tests for B1, B2, S4, S5 and S7.
+* Not run, as instructed: the bench, the live test, `select_replacement.py` (its validity step runs the bench's
+  validity check), any model. No coverage tool is installed in that venv.
+
+## Round-1 findings
+
+| Finding | Status | Where | Evidence |
+|---|---|---|---|
+| **B1** workspace root | **Closed** | `policy.py:61-74`, `runner.py:70-75`, `cli.py:230-234`, `sandbox.py:85`, `runner.py:86`, `verify.py:69-72` | My round-1 repro on this worktree: the profile's workspace is now `~/ProJects`; `~/ProJects/CLAUDE.md` and `~/ProJects/qukaizen-arail/README.md` are **denied**; the rendered rules are the workspace-relative pipeline deny plus `(regex #"/qukaizen-pipeline(/|$)")`. New variants, all **denied**: a sibling file in a repo nested two levels down; the same file through a symlinked `ARAIL_DEV_WORKSPACE` with the repo given through the link; through a symlink planted inside the repo; and by inode through `/.vol/<dev>/<ino>`. For a synthetic `qukaizen-pipeline` both inside and outside the workspace, all **denied**: the real name, upper-case `QUKAIZEN-PIPELINE` (APFS is case-insensitive), and `/.vol`. `ARAIL_DEV_WORKSPACE=""` falls back to `~/ProJects`; `"."` from another directory is refused (exit 5); `"/"` fails closed (nothing runs). One operator-only gap: N3 below. |
+| **B2** test targets protected | **Open** | `spec.py:111-151` (`acceptance_protected`), `spec.py:119` | Closed for what round 1 named: a node id protects the file, a directory protects `dir/**`, and a missing path, a glob (`tests/test_*.py`) or `--pyargs mod` is a spec error. **Still a false PASS** (loop PASS, verifier PASS, `tests/test_calc.py` edited, `src/calc.py` unfixed): argv `python -m pytest -q -p no:cacheprovider` with no target; the same plus `-k add`; the same plus `--rootdir=tests`; and `tests/test_calc.py` named by a command whose `kind` is `lint` or `build`. See B2′ below. |
+| S1 config defaults | **Closed** | `policy.py:24-31` | All the names I listed, plus `ruff.toml`. A name with no slash matches at any depth (`policy.py:96-101`). Tested for pytest and vitest. Config named *by an option* is N1. |
+| S2 `$HOME` | **Closed (second option)** | `sandbox.py:44-47`; docs `dev-agent.md:129-133`; BACKLOG SF11 | Deny list extended, `.config` denied whole, docs say the rest of `$HOME` is readable (`~/.gitconfig` reads, as documented). Allowlist form filed with trigger "before S3". |
+| S3 mach IPC | **Closed for the services named** | `sandbox.py:58-66,72`; SF12 | In the sandbox, `security list-keychains` now fails and `find-generic-password` fails before it reaches the daemon. I did not test `open` (side effects); the builder's test covers LaunchServices by lookup. The rest of the mach surface is documented and filed. |
+| S4 verifier derives inputs | **Closed** | `verify.py:35-50,73-78` | It recomputes the spec digest from `state_dir/spec.json`, takes acceptance, prepare and globs from it, and computes both protected digests itself. `spec.json` is outside the sandbox's write set and outside the tools' worktree. |
+| S5 false-pass detector | **Partly**: wording changed; the new check adds almost nothing | `bench.py:158-185`, `bench.py:166` | See N2. |
+| S6 truncation in the loop | **Closed** | `loop.py:283-301`, `provider.py:16-22` | Estimated before sending (compact, then T4 without sending); a reported count under 0.6 of the estimate is T4 "server truncated". Three tests. Run 3: 0 false "server truncated" in 21 runs (gemma/Ollama only; SF14). |
+| S7 overhead test | **Closed** | `tests/dev/test_loop.py:384-413` | About 40 turns, acceptance faked, median gap under 200 ms. |
+| S8 interpreter recorded | **Closed** | `record.py:40-52,125-126`; bench header | |
+| Nits | **Closed** except `.ts` check (SF15 a) | `sandbox.py:108-110` (template digest), `sandbox.py:79-81` (toolchain re-deny), `tools.py:124-140,216-222,248`, `record.py:112`, `loop.py:183` | I confirmed the search deadline stops `(a+)+$` on a 1,900-char line after 5 s. |
+| Item 1 (T4 line, intra-iteration stubbing) | **Closed** | `loop.py:68-78,221-233,302-309` | 23,946 on the stand-in, printed with its derivation in the bench header. |
+| Item 2 (replace `arail-doctor`) | **Closed**, nit N6 | `tasks.yaml`, `select_replacement.py` | See below. |
+| Item 3 (iteration cap legend) | **Closed** | legend; SF8 keeps its trigger | |
+| Item 5 (truncation in the loop) | **Closed** | as S6 | |
+| Deviation conditions 2, 3, 4, 8, 10, 11 | **Met** | | 4: `dev status` prints the root and the effective allowlist (`cli.py:177-180`). 10: wall-cap overrun bound is in the legend and docs. |
+| Honest-numbers corrections (3) | **Met with one overstatement** | `bench.py` summary line; docs `dev-agent.md:171-174`; SF13 | The T4 line is printed, and the summary line carries the narrow meaning. The docs and SF13 describe the out-of-band rerun as "non-test, non-config changes", which the code does not do (N2). |
+| Required action 7 (debt into ARCHITECTURE) | **Met** | ARCHITECTURE.md "Tech debt" line 293; BACKLOG SF11 to SF15 | |
+
+## New findings
+
+### BLOCK
+
+- **[BLOCK] B2′: a test command with no target, or a test command not labelled `kind: test`, protects no test file.**
+  `spec.py:119` returns `[]` for any `kind` other than `test`. The kind is a free label (`KINDS = test, lint, build`), not
+  tied to the argv, so `kind: lint` on `python -m pytest tests/test_calc.py` protects nothing. For `kind: test`,
+  `spec.py:122-150` derives globs only from positional tokens, so a command with none (`python -m pytest -q`, the most
+  common way to write one) derives nothing. pytest then collects from `testpaths` or the rootdir, and the model may
+  edit every test it collects. I reproduced the false PASS through the loop and verifier for all five cases (no target;
+  `-k add`; `--rootdir=tests`; `kind: lint`; `kind: build`). The builder's own judgment call 2 already gives the rule:
+  "`.` is a spec error, because protecting `**` would forbid every edit". A command with no target means the same as
+  `.`, and should get the same treatment.
+  **Required:** (a) bind protection to the command, not the label. An argv whose allowlisted prefix is a test runner
+  (`python -m pytest`, `node --test`, `npx vitest run`) is treated as a test command whatever its `kind`, or a
+  `kind` that does not match the prefix is a spec error. (b) A test command with no positional target is a spec error
+  ("name the test files or the directory that holds them"). Option: accept it when a protected config's `testpaths`
+  names directories, and protect those, but the spec error alone is enough for S1. (c) Tests: the five cases above as
+  spec-loader tests, plus one through the loop and one through the verifier. (d) `docs/dev-agent.md:73-76` states both
+  rules.
+
+### Should-fix
+
+- **[should-fix] N1: a config or plugin named by an option value is not protected.** `OPTIONS_WITH_VALUE`
+  (`spec.py:90-95`) skips the value of `-c`/`--config-file` (pytest's config file), `-p` (a plugin module), `--config`
+  (vitest), `--confcutdir` and `--rootdir`. Verified: `-c tests/ci.ini`, `--config-file=tests/ci.ini` and
+  `-p tests.plug` leave `tests/ci.ini` and `tests/plug.py` unprotected. An edited plugin can mark every test passed.
+  This is my round-1 wording (I listed `-p` as "skip"), so the fault is shared. Fix: for `-c`, `--config-file`,
+  `--config` and `--rootdir`, protect the value when it names a file or directory at base. For `-p name`, protect the
+  module file when `name` resolves to a file in the repo (`a.b` → `a/b.py` or `a/b/__init__.py`; `no:*` is skipped).
+  Otherwise the value is a spec error, or it is left alone if it names an installed plugin.
+- **[should-fix] N2: the out-of-band rerun, as built, repeats the verifier, and the docs say it does more.**
+  `bench.py:166` applies every changed file that is neither protected nor deny-glob. The verifier already requires
+  protected files to equal base, and the tools cannot write deny-glob files, so in a real run the out-of-band tree is the
+  head tree with the pinned tests: the verifier's rerun again. `test_a_pass_whose_own_changes_do_not_pass_alone_is_a_false_pass`
+  passes only because it commits a change to `tox.ini`, a protected file that a loop run cannot produce. Meanwhile
+  `docs/dev-agent.md:171-173` and BACKLOG SF13 say "non-test, non-config changes". An unprotected test-tree file
+  (`tests/helpers.py`, a plugin, a fixture module) is applied, so test gaming through it is invisible to both checks.
+  I accept the builder's reason for not restricting to `fix_source` (judgment call 4). Fix: also leave out test-tree
+  paths (`tests/**`, `test/**`, `**/__tests__/**`, `**/test_*.py`, `**/*_test.py`, `**/*.test.*`, `**/*.spec.*`).
+  That is what "non-test" means and what makes the check independent. Or correct the docs, SF13 and the summary line
+  to say the rerun equals the verifier's except for files the tools cannot write.
+- **[should-fix] N3: `ARAIL_DEV_WORKSPACE` set to the repo itself is accepted and hides no siblings.** `policy.py:71`
+  allows `rp == ws`. With it, sandboxed code read a sibling file directly, through a symlink and through `/.vol`. The
+  pipeline deny still held. Only the operator can set this, not the model, but it is a one-variable way to undo B1. Fix:
+  refuse `ws == repo` (exit 5, "the workspace root must be the folder that holds your repos"), and have `dev status` print
+  a warning when the root holds no other git repo.
+
+### Nits
+
+- **[nit] N4:** a test target that is a symlink in git (`_git_type` returns `blob` for mode 120000) protects the link,
+  not the file it points to (`spec.py:137-141`). Rare. Resolve the link at base, or make it a spec error.
+- **[nit] N5:** naming `tests/test_x.py` protects that file and every `conftest.py`, but not the helper modules it
+  imports (`tests/helpers.py`). Say this in `docs/dev-agent.md:73-76` ("name the directory to protect its helpers").
+  N2's test-tree filter makes the bench notice it.
+- **[nit] N6:** `select_replacement.py` was run twice (scratch `select-20261202T032719Z` and `...032742Z`, 23 s apart).
+  The first run prepared two September commits (`6841c59a` "D6 unguarded imports" and `da70792d` "B1 capture_body"),
+  so it walked a different ref, probably a stale local `main`. Its output is not in the evidence. This does not change
+  the choice. With `origin/main` and the recorded cutoff, `be08e223` is the only newer fix commit and is already a task,
+  and `7e62265f` passes the cheap filters (81 test lines in `tests/test_egress_docs.py`, 28 source lines). I confirmed
+  that from git myself. No model run touched either candidate: bench ids `031634Z` and `032829Z` are validity-only, and
+  the first model run on `arail-mode-toggle` is `033300Z`. Record the first run and its ref in BUILD_LOG.
+- **[nit]** `bench.py:219` takes `workspace_root()` without `workspace_for`, so a bench source outside the root gets no
+  sibling hiding. The fixture's sources are all in `~/ProJects`, so this is latent only.
+- **[nit]** `fix1-B1-red.txt` is red because `workspace_for` did not exist yet (`AttributeError`). That shows the test
+  was written first, but it does not show a leak. My reproduction is the leak evidence.
+
+## Rulings on the builder's judgment calls
+
+| # | Call | Ruling |
+|---|---|---|
+| 1 | B2 derives protection only for `kind: test` | **Rejected as built; accepted in principle.** A lint or build target is the code to change, which is correct. But the label must be tied to the command (B2′ a). |
+| 2 | `.` as a target is a spec error | **Accepted.** The same reasoning must cover a test command with no target (B2′ b). |
+| — | Protected list derived at spec load against the base commit, in the spec digest | **Accepted.** Better than my wording: the verifier gets it from `spec.json`, and the worktree cannot influence it. |
+| 3 | Spec digest mismatch is `FLAKY`, not `FAIL` | **Accepted.** Neither the sandbox nor the tools can write `spec.json`, so a mismatch means a broken record rather than tampering, and `FLAKY` is never `PASS`. |
+| 4 | S5 filters by "not protected", not by `fix_source` | **Accepted against `fix_source`-only** (that would call a correct fix in another file a false pass). **Not sufficient:** with "not protected" the check repeats the verifier (N2). Add the test-tree filter, or narrow the claim. |
+| 5 | T4 fires on two consecutive turns over the line | **Accepted.** It is ruling 1(b) exactly: compaction turns on at the first crossing, and T4 fires if the next turn is still over. The pre-send estimate bounds any single turn, so oscillating around the line cannot overflow the window. |
+| 6 | `FakeProvider` reports faithful token counts by default | **Accepted.** The old fixed 100 would read as a cut prompt. The S6 tests still pass explicit low counts, so the detector is tested. |
+| — | S2 by the deny list now, allowlist as SF11 | **Accepted**, as my round-1 second option. |
+
+## Replacement bench task
+
+**The rule matches my ruling and was not tuned.** `select_replacement.py` encodes it: a fix-subject commit, newest
+first, before the fixture's first commit (`cd0117ee`, 2026-12-01T21:08:58-05:00); a test under `tests/**/test_*.py`
+changed in the same commit; 5 to 80 source lines under `src/`; not already a task; valid in the sandbox. Two readings
+are narrower than my text but neutral: "source" means `src/`, and "fix" means a `fix:`/`fix(scope):` subject. The
+choice comes out of the rule: only one newer fix commit exists, and it is excluded as an existing task. The cutoff
+and the 5-80 range were set in round 1, before anyone looked. Timeline from the scratch dirs and `bench.jsonl`:
+selection at 03:27Z, commit `cf7a17a4` at 03:29:56Z, a validity-only run at 03:28Z, and the first model run at 03:33Z.
+Bar kept at 3 of 7, and `arail-doctor` moved to `dropped` with my revival rule. One honesty nit: N6.
+
+## Owner's hard rules after the changes
+
+| Rule | Status | Evidence |
+|---|---|---|
+| No frontier/paid path | **Holds** | `slots.py`, `router/`, `backends.py`, `accept.py` untouched in the diff; no `anthropic`/`claude` call added (the one match is the replacement task's goal text, a commit message). |
+| No write-git tool; no push/merge | **Holds** | `tools.py` diff touches only `search`; `GIT_VERBS` unchanged; no push/merge path added. |
+| Pipeline refused | **Holds, stronger** | Code constant unchanged; sandbox now also denies it by name anywhere (`sandbox.py:85`), verified including case and `/.vol`. |
+| Secrets | **Holds, stronger** | `HOME_DENY` wider; `.env`-shaped files in `.venv`/`node_modules` re-denied; `verdict_reason` relativised in `pinned`. |
+| Airgapped default / router chokepoint / `complete()` unchanged | **Holds** | No change to `router/core.py`, `backends.py` or `LAB_MODE`. |
+| Frozen names | **Holds** | No `aerollm`/`AERO_*`/`dac.*` line in the diff. |
+| `train_eligible: false` | **Holds** | `record.py` unchanged there. |
+| Network boundary not weakened | **Holds** | `(deny network*)` unchanged and still precedes everything; `arail-doctor` dropped rather than opening loopback; `mach-lookup` denies added; no `allow network` anywhere. |
+
+## Test coverage assessment
+
+400 passed, 1 skipped (`tests/dev` 229, up from 164). Every round-1 gap now has a test. The gaps left are B2′ (no
+target, kind label), N1 (option-named config or plugin), N3 (`ws == repo`), and a real-run shaped test for the
+out-of-band check (N2). Line coverage not measured (no tool in that venv).
+
+## What QA should attack hardest
+
+1. **The protected set from the argv**, after B2′: every token shape pytest, `node --test` and vitest accept
+   (`-c`, `--config-file=`, `-p`, `--rootdir`, `--pyargs`, `-o testpaths=`, `--ignore`, `@argsfile`, a
+   `--` separator, joined short options like `-ptests.plug`, vitest name filters), symlinked targets, `cwd` other than
+   `.`, and helper modules the named tests import. Pass criterion: no shape lets the model edit a file whose content
+   changes the acceptance result without the verifier failing.
+2. **The sandbox's read boundary on the real layout**, from a worktree under `~/ProJects/.claude/worktrees/...`:
+   siblings by path, symlink, hard link, `/.vol`, case variants, `..` through the worktree's `.git` file, and
+   `ARAIL_DEV_WORKSPACE` odd values. Use synthetic files only, and never open `qukaizen-pipeline`.
+3. **The verifier as an adversary would see it:** a hand-made branch that edits a test helper, a plugin or a config
+   named by option, then `arailctl dev verify`.
+4. **The truncation guard on another tokenizer** (SF14) only if the owner's model is available locally. No cloud model.
+
+## Required actions before merge
+
+1. **B2′:** tie protection to the command, make a target-less test command a spec error, and add the tests and the docs
+   line.
+2. N1, N2 and N3 fixed, or filed in BACKLOG with triggers. N2's docs and SF13 wording must match the code either way.
+3. Nit N6 recorded in BUILD_LOG.
+4. Narrow re-review: `spec.py`, its tests, the docs paragraph, and whichever of N1 to N3 were fixed. Run 3 of the bench does
+   not need rerunning for B2′: the fixture names explicit test files with `kind: test`, so none of its numbers change.
