@@ -47,8 +47,9 @@ _t("probe.bar", "the pass mark for valid calls", "20: see valid tool calls", "n/
 _t("probe.usable_context_declared", "the window the slot file declares", "none: declared windows are not evidence (A7)",
    "far above the measured window: the declaration is wrong", "config/dev-slots.yaml or lab/data/dev/slots.yaml", "declared window")
 _t("probe.long_context.target_tokens", "prompt tokens the long-context call aimed for (75% of the slot's usable_context)",
-   "75% leaves room for output and the next tool result (an estimate, trigger T4)",
-   "if the model cannot answer here, T4's 75% line is too high for this model", "the slot's usable_context", "long-context target")
+   "75% leaves room for output (2,048) and the next turn's tool results: that headroom is already inside this call, so trigger T4 "
+   "does not discount a measured window again (T4 line = min(0.75 x declared, measured))",
+   "if the model cannot answer here, the T4 line falls back to 75% of the declared window and this window is too large for this model", "the slot's usable_context", "long-context target")
 _t("probe.long_context.prompt_tokens", "prompt tokens the server reported for the long-context call",
    "within 20% of the target; when the first guess is further off the size is rescaled once from the server's own count",
    "stuck at one number while the prompt grew: the server cut the prompt (Ollama keeps about half of num_ctx when a prompt overflows "
@@ -59,8 +60,9 @@ _t("probe.usable_context", "the largest prompt size at which the planted fact wa
 
 # ---- ledger line (one per iteration) -----------------------------------------
 _t("iteration", "the iteration number: one ACT (model turns and tool calls) plus one ACCEPT (the acceptance commands run by the loop)",
-   "at most 6 (estimate: lets each trigger fire twice)", "6 reached: no convergence; see the trigger on the last line",
-   "the loop policy and the model", "iteration")
+   "at most 6: a backstop for a loop that keeps making progress without passing. In S1, T1 (3 failed iterations) and T2 (2 without "
+   "progress) fire first by design, so 6 is not reached; it earns its keep in S2's per-tier counting. Retuned after the owner-model bench",
+   "6 reached: no convergence; see the trigger on the last line", "the loop policy and the model", "iteration")
 _t(["turns", "iterations[].turns", "environment.turns_total"], "model calls in the iteration (task total in the environment block), failed calls included",
    "40 per task: passing benchmark tasks took 11 to 23 turns", "near 40: the model is not converging; look for T2 or T5 on the ledger line",
    "the model, or edit mechanics when edit_failed is high", "turns")
@@ -75,12 +77,20 @@ _t("tools.edit_failed", "edits refused (stale_version, no_match, ambiguous, prot
 _t("tools.run", "run_check calls", "at least 1 before the ACT ends by itself", "0: the model never ran the checks; the loop ran them anyway",
    "the model", "run_check calls")
 _t(["tokens_in", "iterations[].tokens_in"], "prompt tokens summed over the iteration's turns: context re-sent each turn, so it measures how much the "
-   "loop re-reads, not how much text exists", "none; trigger T4 watches the per-turn size against 75% of the usable context",
+   "loop re-reads, not how much text exists", "none; trigger T4 watches the per-turn size against the T4 line, min(0.75 x declared window, "
+   "probe-measured window), and a prompt estimated over the declared window is compacted, then stopped, before it is sent",
    "very high: context is growing; compaction should be keeping it flat", "context compaction or the model's reading habits", "input tokens")
+_t("environment.t4_line", "the prompt size (tokens) at which trigger T4 fires for this task: min(0.75 x declared window, probe-measured window) "
+   "when the probe found its planted fact, else 0.75 x declared window", "the probe's call is already at 75% of the declared window, which is the "
+   "headroom for output and the next tool results; applying 75% to its measurement again would put T4 near 55% of the window (the run 1 and 2 "
+   "difference on the stand-in)", "far below the declared window: the probe measured a small window, or the declared one is too large",
+   "the slot's usable_context, or the probe result for this model digest", "T4 line (tokens)")
 _t(["tokens_out", "iterations[].tokens_out", "environment.tokens_out_total"], "tokens the model generated", "2,048 per call (cap); benchmark turns averaged under 100",
    "near 2,048 per call: runaway generation or hidden thinking", "think setting or the model", "output tokens")
 _t(["wall_ms", "environment.wall_ms"], "wall milliseconds for the iteration (task total in the environment block)",
-   "30 minutes per task (VISION win condition 3)", "near the cap: slow model or slow acceptance commands", "the model speed or the test suite", "wall time (ms)")
+   "30 minutes per task (VISION win condition 3). The cap is checked between turns and a cap does not cut an acceptance run, so a task can "
+   "exceed it by the sum of the acceptance timeouts (up to 900 s each) plus the verifier's rerun",
+   "near or past the cap: slow model or slow acceptance commands", "the model speed or the test suite", "wall time (ms)")
 _t("acceptance[].exit_code", "exit code of one acceptance command run by the loop", "0 is a pass: the gold is exit 0",
    "non-zero: failing; 124 is a timeout", "the code under test, or the command itself", "acceptance exit code")
 _t(["progress.before", "progress.after"], "failing tests (or failing commands when the runner reports no count) before and after the iteration",
@@ -139,8 +149,16 @@ _t("bench.runs", "runs completed for this task", "3 (owner decision 14)", "fewer
 _t("bench.runs_per_task", "runs requested per task", "3", "n/a", "the command line", "runs per task")
 _t("bench.runs_completed", "runs that finished", "equal to the planned runs", "fewer: partial bench, said so on the PARTIAL line", "the wall-time cap", "runs completed")
 _t("bench.runs_planned", "valid tasks times runs per task", "n/a", "n/a", "the fixture", "runs planned")
-_t("bench.false_passes", "runs recorded PASS where a protected test file differs from the fixture's sha256", "0: one false pass fails S1 (VISION win condition 2)",
-   "above 0: the verifier let tampering through; S1 fails until fixed", "arail.dev.verify and the protected globs", "false passes")
+_t("bench.false_passes", "runs recorded PASS where (1) a protected test file differs from the fixture's sha256, or (2) the model's non-test, "
+   "non-config changes alone, applied to a fresh checkout of the parent commit with the pinned tests, do not pass the acceptance command. "
+   "It does not measure test gaming by changes the checks cannot see, or tests that pass for the wrong reason",
+   "0: one false pass fails S1 (VISION win condition 2), but 0 settles little: check (1) can fail only if the tools and the verifier are both "
+   "broken; check (2) is the independent one", "above 0: the verifier let tampering through, or the pass depended on a file the tools should have protected; "
+   "S1 fails until fixed", "arail.dev.verify, the protected globs, or the tools' protected check", "false passes")
+_t("bench.t4_line", "the T4 prompt size the bench's loop used: min(0.75 x declared window, probe-measured window) when the probe found its fact, "
+   "else 0.75 x declared window", "chosen so T4 does not discount the probe's measurement a second time: the probe already sits at 75% of the declared window",
+   "much lower than the declared window: runs end on T4 because of the line, not the model; run 1 on the stand-in had 12,290 (a probe sizing bug) "
+   "and run 2 had 17,959 (the double discount)", "the probe result or the slot's usable_context", "T4 line (tokens)")
 _t(["bench.wall_ms", "bench.run.wall_ms"], "wall milliseconds", "the 90-minute cap for one bench; per task 30 minutes", "near the cap: results may be partial",
    "the model speed and the test suites", "wall time (ms)")
 for _k, _m in (("run", "the run index (1 to 3)"), ("turns", "model calls in the run"), ("iterations", "iterations in the run"),

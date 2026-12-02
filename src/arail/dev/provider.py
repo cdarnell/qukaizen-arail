@@ -1,6 +1,8 @@
 """Providers for the dev loop: the real one (through ``ModelRouter.chat``) and a scripted fake."""
 from __future__ import annotations
 
+import dataclasses
+import json
 from typing import Any, Callable, Optional
 
 from arail import agent_context
@@ -8,6 +10,16 @@ from arail.dev.slots import Slot, build_router
 from arail.router.backends import ChatTurn
 
 AGENT_ID = "dev"
+DEFAULT_CHARS_PER_TOKEN = 2.5
+
+
+def estimate_tokens(messages: list, tools: Optional[list] = None, chars_per_token: float = DEFAULT_CHARS_PER_TOKEN) -> int:
+    """Prompt tokens estimated from characters: message text, tool-call arguments and the tool schemas, over a density
+    the probe measured on this server (``chars_per_token``). Used before a call to avoid sending a prompt the server would
+    cut, and after it to notice a count that says the server did (review S6)."""
+    chars = sum(len(m.get("content") or "") + (len(json.dumps(m["tool_calls"])) if m.get("tool_calls") else 0) for m in messages)
+    chars += len(json.dumps(tools)) if tools else 0
+    return int(chars / max(chars_per_token, 0.5)) + 4 * len(messages)
 
 
 class ProviderError(RuntimeError):
@@ -63,9 +75,10 @@ class RouterProvider:
             return False
 
 
-def turn(text: str = "", calls: Optional[list] = None, *, tokens_in: int = 100, tokens_out: int = 20,
+def turn(text: str = "", calls: Optional[list] = None, *, tokens_in: Optional[int] = None, tokens_out: int = 20,
          finish: Optional[str] = None, input_source: str = "reported") -> ChatTurn:
-    """Build a scripted ``ChatTurn``. ``calls`` is ``[(name, arguments), ...]``."""
+    """Build a scripted ``ChatTurn``. ``calls`` is ``[(name, arguments), ...]``. ``tokens_in=None`` means "what a faithful
+    server would report for the prompt it was given": ``FakeProvider`` fills it in from the messages."""
     tc = [{"id": f"call_{i}", "name": n, "arguments": a} for i, (n, a) in enumerate(calls or [])]
     return ChatTurn(text=text, tool_calls=tc, finish_reason=finish or ("tool_calls" if tc else "stop"),
                     usage={"input": tokens_in, "output": tokens_out, "input_source": input_source},
@@ -109,6 +122,8 @@ class FakeProvider:
             raise item
         if callable(item):
             item = item(messages, tools)
+        if isinstance(item, ChatTurn) and item.usage.get("input") is None:
+            item = dataclasses.replace(item, usage={**item.usage, "input": estimate_tokens(messages, tools if tool_mode == "native" else None)})
         return item
 
     def current_digest(self) -> Optional[str]:

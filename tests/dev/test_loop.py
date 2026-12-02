@@ -1,6 +1,7 @@
 """The loop with a scripted provider and real temporary git repos (U-loop-1..6, I-loop-3, I-verify-2, U-ledger-2, I-hold-1, I-crash-1)."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 
@@ -267,3 +268,146 @@ def test_compaction_stubs_old_tool_results_and_keeps_the_latest_failure(tmp_path
     lp.aggressive = True
     agg = lp._build_messages()
     assert sum(1 for m in agg if m.get("content") == "X" * 500) == 1 and any(m.get("content") == "it2" for m in agg)
+
+
+# ---- review round 1: the T4 line, compaction inside an iteration, truncation, harness overhead --------------------
+
+def test_t4_line_has_no_double_discount():                                       # feedback item 1 (a)
+    assert loop.t4_line(32768, 23946)[0] == 23946                                 # min(0.75 x declared = 24576, measured)
+    assert loop.t4_line(32768, 30000)[0] == 24576                                 # a bigger measurement never raises it past 75%
+    assert loop.t4_line(32768, None)[0] == 24576                                  # no measurement: 75% of the declared window
+    assert loop.t4_line(4096, None)[0] == 3072
+    line, basis = loop.t4_line(32768, 23946)
+    assert "23946" in basis and "24576" in basis and "32768" in basis
+
+
+def write_big_files(e, n, lines=200):
+    for i in range(n):
+        (e.repo / "src" / f"big{i}.py").write_text("".join(f"value_{i}_{k} = '{'x' * 60}'\n" for k in range(lines)))
+    H.git(e.repo, "add", "-A")
+    H.git(e.repo, "commit", "-q", "-m", "big files")
+
+
+def read_big(i):
+    return turn(calls=[("read_file", {"path": f"src/big{i}.py"})])
+
+
+def elided(messages):
+    return [m for m in messages if m["role"] == "tool" and "result elided" in m["content"]]
+
+
+def test_crossing_the_line_stubs_older_results_in_the_same_iteration_and_t4_does_not_fire(tmp_path):   # (b)
+    e = H.make_env(tmp_path)
+    write_big_files(e, 4)
+    e.slot = dataclasses.replace(e.slot, usable_context=60000)                                                # a window that is not the constraint
+    state = {"n": 0}
+
+    def crossing(messages, tools):                                               # reports a count over the T4 line once, then what it measures
+        state["n"] += 1
+        return turn(calls=[("read_file", {"path": "src/big3.py"})], tokens_in=50000 if state["n"] == 1 else None)
+    script = [turn("plan"), read_big(0), read_big(1), read_big(2), crossing, *fix_add_script()[1:]]
+    j, out = run(e, FakeProvider(script), spec_kw={"limits": {"aimless_calls": 10}})
+    msgs = [c["messages"] for c in j.provider.calls]
+    assert not any(elided(m) for m in msgs[:5])                                  # below the line nothing is stubbed
+    after = msgs[5]                                                              # the call after the crossing
+    tool = [m for m in after if m["role"] == "tool"]
+    assert len(elided(after)) == len(tool) - 2                                   # all but the last two were stubbed
+    assert not elided(after)[-1]["content"].startswith("src/")
+    assert out.verdict == loop.PASS and not out.escalation
+
+
+def test_still_over_the_line_after_stubbing_is_t4_inside_iteration_one(tmp_path):
+    e = H.make_env(tmp_path)                                                     # window 4096, line 3072
+    read = turn(calls=[("read_file", {"path": "src/calc.py"})], tokens_in=3500)
+    j, out = run(e, FakeProvider([turn("plan"), read, read, read]))
+    assert out.escalation["trigger"] == "T4" and out.escalation["threshold"] == 3072 and out.iterations[0]["iteration"] == 1
+
+
+def test_the_latest_full_read_of_an_edited_file_survives_the_stubbing(tmp_path):
+    e = H.make_env(tmp_path)
+    write_big_files(e, 3)
+    e.slot = dataclasses.replace(e.slot, usable_context=60000)
+
+    def edit(messages, tools):
+        return turn(calls=[("replace_lines", {"path": "src/calc.py", "start": 2, "end": 2, "version": last_version(messages, "src/calc.py"),
+                                              "new_text": "    return a + b"})], tokens_in=50000)
+    script = [turn("plan"), turn(calls=[("read_file", {"path": "src/calc.py"})]), read_big(0), read_big(1), read_big(2), edit,
+              read_big(0), read_big(1), turn(calls=[("run_check", {"id": "unit"})])]
+    j, out = run(e, FakeProvider(script))
+    after_edit = j.provider.calls[7]["messages"]                                 # the call after the crossing edit turn
+    calc_reads = [m for m in after_edit if m["role"] == "tool" and m["content"].startswith("src/calc.py lines")]
+    assert calc_reads, "the full read of the edited file must still be there"
+    assert len(elided(after_edit)) >= 2
+
+
+def last_n_calls_messages(j, n):
+    return j.provider.calls[n]["messages"]
+
+
+# ---- S6: a prompt the server would silently cut -------------------------------------------------------------------
+
+def test_an_estimate_over_the_declared_window_compacts_before_sending(tmp_path):
+    e = H.make_env(tmp_path)
+    write_big_files(e, 4)
+    e.slot = dataclasses.replace(e.slot, usable_context=9000)
+    three_reads = turn(calls=[("read_file", {"path": f"src/big{i}.py"}) for i in range(3)])        # one turn adds about 9,600 estimated tokens
+    j, out = run(e, FakeProvider([turn("plan"), three_reads, read_big(3)]))
+    from arail.dev.tools import TOOLS
+    sent = [c["messages"] for c in j.provider.calls]
+    assert max(loop.estimate_tokens(m, TOOLS) for m in sent) <= 9000                              # nothing over the window was sent
+    assert len(sent) >= 3 and any(elided(m) for m in sent)                                       # the third call went out, compacted
+    assert len(elided(sent[2])) == 1                                                              # all but the last two results of the turn
+
+
+def test_an_estimate_still_over_the_window_after_compaction_is_t4_without_sending(tmp_path):
+    e = H.make_env(tmp_path)
+    write_big_files(e, 3)
+    e.slot = dataclasses.replace(e.slot, usable_context=4096)
+    j, out = run(e, FakeProvider([turn("plan"), read_big(0), read_big(1), read_big(2)]))
+    assert out.escalation["trigger"] == "T4" and "before sending" in out.escalation["detail"]
+    assert out.escalation["observed"] > 4096 and len(j.provider.calls) < 4        # the over-window prompt never went to the server
+
+
+def test_a_reported_count_far_below_the_estimate_is_a_cut_prompt_and_t4(tmp_path):
+    e = H.make_env(tmp_path)
+    e.slot = dataclasses.replace(e.slot, usable_context=60000)
+    cut = turn(calls=[("read_file", {"path": "src/calc.py"})], tokens_in=200)     # the server says 200 for a prompt of ~1,900
+    j, out = run(e, FakeProvider([turn("plan"), cut]))
+    assert out.escalation["trigger"] == "T4" and "server truncated" in out.escalation["detail"]
+    ok = H.make_env(tmp_path / "ok")
+    j2, out2 = run(ok, FakeProvider(fix_add_script()))                            # the default fake reports the estimate
+    assert out2.verdict == loop.PASS
+
+
+# ---- S7: harness overhead -------------------------------------------------------------------------------------------
+
+def test_harness_overhead_is_under_200_ms_per_turn(tmp_path, monkeypatch):
+    """40 scripted turns; acceptance runs (sandboxed subprocesses) are replaced by an instant fake, so the figure is the
+    loop's own cost: message building, estimation, the codec, tools, ledger and git per iteration."""
+    import statistics
+    import time
+    from arail.dev import accept
+    e = H.make_env(tmp_path, src=H.FOUR_FUNCS, test=H.FOUR_TESTS)
+    state = {"i": 0}
+
+    def fake_run_all(sandbox, acceptance, wt):
+        state["i"] += 1
+        return [accept.AcceptanceResult("unit", 1, False, 0.0, "1 failed", "sha256:x", {"failed": max(1, 6 - state["i"])})]
+    monkeypatch.setattr(accept, "run_all", fake_run_all)
+    step = {"k": 0}
+
+    def edit(messages, tools):
+        step["k"] += 1
+        return turn(calls=[("replace_lines", {"path": "src/calc.py", "start": 2 + 4 * (step["k"] % 4), "end": 2 + 4 * (step["k"] % 4),
+                                              "version": last_version(messages, "src/calc.py"), "new_text": f"    return x + {step['k']}"})])
+    read = lambda m, t: turn(calls=[("read_file", {"path": "src/calc.py"})])
+    stamps = []
+    script = [turn("plan")] + [read, edit, read, edit, turn(calls=[("search", {"pattern": "def "})])] * 13
+    prov = FakeProvider(script, on_call=lambda n: stamps.append(time.perf_counter()))
+    j = H.make_job(e, prov, spec_kw={"limits": {"turns": 40, "iterations": 6, "act_turns": 13}})
+    t0 = time.perf_counter()
+    out = loop.Loop(j).run()
+    stamps.append(time.perf_counter())
+    gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+    assert len(prov.calls) >= 35                                                  # a real run's worth of turns, not three
+    assert statistics.median(gaps) < 0.2, (statistics.median(gaps), len(gaps), out.verdict)

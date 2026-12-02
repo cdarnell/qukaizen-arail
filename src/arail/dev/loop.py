@@ -23,6 +23,7 @@ from typing import Any, Callable, Optional
 from arail import agent_context
 from arail.dev import accept, codec, ledger, policy, worktree
 from arail.dev.ledger import LedgerError
+from arail.dev.provider import DEFAULT_CHARS_PER_TOKEN, estimate_tokens
 from arail.dev.sandbox import TaskSandbox
 from arail.dev.spec import TaskSpec
 from arail.dev.tools import TOOLS, ToolContext, ToolRunner
@@ -36,13 +37,14 @@ EXIT = {PASS: 0, NOT_RUN: 5, INTERRUPTED: 130}
 T1_CONSECUTIVE_FAILS = 3
 T2_NO_PROGRESS_ITERATIONS = 2
 T4_CONTEXT_FRACTION = 0.75
+TRUNCATION_RATIO = 0.6          # a reported prompt count under this share of our estimate means the server cut the prompt
 T5_EDIT_STREAK = 3
 T7_PROVIDER_FAILS = 2
 MAX_CALLS_PER_TURN = 6
 
 TRIGGERS = {
     "T1": "3 consecutive failed iterations", "T2": "no progress for 2 iterations, or the diff did not change",
-    "T3": "tag planning or architecture", "T4": "prompt over 75% of the usable context after compaction",
+    "T3": "tag planning or architecture", "T4": "prompt over the T4 line (min of 75% of the declared window and the probe-measured window) after compaction",
     "T5": "3 failed edits in a row on one file", "T6": "2 empty replies after the re-prompt",
     "T7": "2 consecutive provider timeouts or errors", "T8": "the model asked for architect feedback",
 }
@@ -61,6 +63,27 @@ DIAGNOSE_PROMPT = ("Iteration {n} ended and the acceptance checks still fail. Re
                    "fix it, and continue with a tool call.\n\n{tail}")
 REPROMPT = ("You replied without a tool call, but the acceptance checks still fail. Continue with a tool call: read the code, "
             "edit it, then run_check.\n\n{tail}{errors}")
+
+
+def t4_line(declared: int, measured: Optional[int]) -> tuple[int, str]:
+    """The prompt size at which trigger T4 fires, and how it was derived (printed by the bench, review feedback item 1).
+
+    The probe's long-context call already sits at 75% of the declared window, which is the headroom for output and the next
+    tool result, so a measurement is not discounted a second time: ``min(0.75 x declared, measured)``. Without a measurement
+    (the probe did not find its fact, or none was run) the line is 75% of the declared window."""
+    cap = int(T4_CONTEXT_FRACTION * int(declared))
+    if measured:
+        line = min(cap, int(measured))
+        return line, f"min(0.75 x declared window {int(declared)} = {cap}, probe-measured {int(measured)}) = {line}"
+    return cap, f"0.75 x declared window {int(declared)} = {cap} (no probe measurement of the window)"
+
+
+def chars_per_token(probe: Optional[dict]) -> float:
+    """The density the probe measured on this server's tokenizer; the default guess when it measured none."""
+    lc = (probe or {}).get("long_context") or {}
+    if lc.get("found") and not lc.get("truncated") and lc.get("chars") and lc.get("prompt_tokens"):
+        return min(6.0, max(1.5, lc["chars"] / lc["prompt_tokens"]))
+    return DEFAULT_CHARS_PER_TOKEN
 
 
 def prompts_digest() -> str:
@@ -154,13 +177,15 @@ class Loop:
         self.provider_fails = 0
         self.tools: Optional[ToolRunner] = None
         self.tool_modes = job.tool_mode
-        self.ctx_limit = int(T4_CONTEXT_FRACTION * self._usable_context())
+        self.crossed = False                       # the last turn was over the T4 line (compaction is already on)
+        self._diagnose_msg: dict = {}
+        self.t4, self.t4_basis = t4_line(int(job.slot.usable_context), (job.probe or {}).get("usable_context"))
+        self.density = chars_per_token(job.probe)
+        self.window = int(job.slot.usable_context)
 
     # ---- small helpers ------------------------------------------------------
-    def _usable_context(self) -> int:
-        declared = int(self.j.slot.usable_context)
-        measured = (self.j.probe or {}).get("usable_context")
-        return min(declared, int(measured)) if measured else declared
+    def _estimate(self, msgs: list) -> int:
+        return estimate_tokens(self._wire(msgs), TOOLS if self.tool_modes == "native" else None, self.density)
 
     def elapsed_s(self) -> float:
         return self.j.clock() - self.t0
@@ -180,13 +205,29 @@ class Loop:
         cur = self.segments[-1]["n"] if self.segments else 0
         for seg in self.segments:
             age = cur - seg["n"]
-            if age == 0 or (age == 1 and not self.aggressive):
+            if age == 0:
+                msgs += self._current(seg) if self.aggressive else seg["msgs"]
+            elif age == 1 and not self.aggressive:
                 msgs += seg["msgs"]
             elif self.aggressive:
                 msgs.append({"role": "user", "content": seg["summary"] or f"Iteration {seg['n']}: (summarised)"})
             else:
                 msgs += [_stub(m) for m in seg["msgs"]]
         return msgs
+
+    @staticmethod
+    def _current(seg: dict) -> list:
+        """The current iteration with compaction on: every tool result becomes a one-line stub except the last two and the
+        most recent read of each file edited in this iteration (the text the next edit has to match)."""
+        msgs, meta = seg["msgs"], seg.get("meta", {})
+        tool_at = [i for i, m in enumerate(msgs) if m.get("role") == "tool"]
+        keep = set(tool_at[-2:])
+        for path in {v["path"] for v in meta.values() if v["kind"] == "edit_ok" and v["path"]}:
+            for i in reversed(tool_at):
+                if meta.get(i, {}).get("name") == "read_file" and meta[i]["path"] == path:
+                    keep.add(i)
+                    break
+        return [m if (m.get("role") != "tool" or i in keep) else _stub(m) for i, m in enumerate(msgs)]
 
     def _wire(self, msgs: list) -> list:
         return codec.to_text_messages(msgs, TOOLS) if self.tool_modes == "text" else msgs
@@ -215,8 +256,11 @@ class Loop:
         it["last_input"] = int(turn.usage.get("input") or 0)
         return turn
 
-    def _esc(self, trig: str, threshold: Any, observed: Any) -> dict:
-        return {"trigger": trig, "rule": TRIGGERS[trig], "threshold": threshold, "observed": observed, "action": "escalation_needed"}
+    def _esc(self, trig: str, threshold: Any, observed: Any, detail: str = "") -> dict:
+        d = {"trigger": trig, "rule": TRIGGERS[trig], "threshold": threshold, "observed": observed, "action": "escalation_needed"}
+        if detail:
+            d["detail"] = detail
+        return d
 
     # ---- ACT ----------------------------------------------------------------
     def _act(self, it: dict) -> Optional[list]:
@@ -233,14 +277,33 @@ class Loop:
             if act_turns >= self.L["act_turns"]:
                 it["end"] = "act_turns"; return None
             act_turns += 1
-            turn = self._call(self._build_messages(), TOOLS, it)
+            msgs = self._build_messages()
+            est = self._estimate(msgs)
+            if est > self.window and not self.aggressive:                 # would overflow the declared window: compact first
+                self.aggressive = True
+                msgs = self._build_messages()
+                est = self._estimate(msgs)
+            if est > self.window:
+                it["pending"] = it.get("pending") or self._esc(
+                    "T4", self.window, est, "the prompt would overflow the declared window (estimated before sending); "
+                    "the server would cut it silently, so it was not sent")
+                it["end"] = "T4"; self.say(f"  turn {it['turns'] + 1}: prompt estimated at {est} tokens, over the {self.window} window; not sent"); return None
+            turn = self._call(msgs, TOOLS, it)
             if turn is None:
                 continue
-            if it["last_input"] > self.ctx_limit:
-                if self.aggressive:
-                    it["pending"] = it.get("pending") or self._esc("T4", self.ctx_limit, it["last_input"])
+            if turn.usage.get("input_source", "reported") == "reported" and it["last_input"] < TRUNCATION_RATIO * est:
+                it["pending"] = it.get("pending") or self._esc(
+                    "T4", int(TRUNCATION_RATIO * est), it["last_input"], f"server truncated: it counted {it['last_input']} tokens for a "
+                    f"prompt estimated at {est}, so the prompt was cut and the reply came from a partial context")
+                it["end"] = "T4"; self.say(f"  turn {it['turns']}: server counted {it['last_input']} tokens for an estimated {est}: prompt cut"); return None
+            if it["last_input"] > self.t4:
+                if self.crossed:                                           # still over the line after compaction
+                    it["pending"] = it.get("pending") or self._esc("T4", self.t4, it["last_input"], f"over the T4 line after compaction: {self.t4_basis}")
                     it["end"] = "T4"; return None
+                self.crossed = True
                 self.aggressive = True
+            else:
+                self.crossed = False
             dec = codec.decode_text(turn.text, TOOLS) if self.tool_modes == "text" else codec.decode_native(turn.tool_calls, TOOLS)
             self.out.repairs += dec.repairs
             if "architect feedback required" in (turn.text or "").lower():
@@ -269,6 +332,7 @@ class Loop:
             for c in calls:
                 res = self.tools.call(c["name"], c["arguments"])
                 seg["msgs"].append({"role": "tool", "tool_call_id": c["id"], "name": c["name"], "content": res.text})
+                seg.setdefault("meta", {})[len(seg["msgs"]) - 1] = {"name": c["name"], "path": res.path, "kind": res.kind}
                 self._count(it, res)
                 self.say(f"  turn {it['turns']}: {c['name']} {self._brief(c['arguments'])} -> " +
                          (res.reason or ("ok" if res.ok else "failed")))
@@ -430,8 +494,6 @@ class Loop:
                 raise _End(STOPPED_CAP, f"cap reached: {it['end'][4:]} (limit {self.L[it['end'][4:]]})")
             self._diagnose_msg = {"role": "user", "content": DIAGNOSE_PROMPT.format(n=n, tail=accept.failure_tail(results, 40))}
         raise _End(STOPPED_CAP, f"cap reached: iterations (limit {self.L['iterations']})")
-
-    _diagnose_msg: dict = {}
 
     # ---- verification ---------------------------------------------------------
     def _verify(self, head_hint: Optional[str]) -> None:
