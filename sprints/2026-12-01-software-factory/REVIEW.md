@@ -743,3 +743,250 @@ and `-o` (N7). Line coverage is not measured (no tool in that venv).
    valid. The fixture's real fixes touch only `src/`-side files, so the run 3 numbers should not move. Say whether the
    owner wants a model rerun. I do not require one.
 6. Narrow re-review: `verify.py`, the new shadow check, the classifier in `spec.py`, their tests and the docs paragraph.
+
+---
+
+# Round 4 (fix round 3 re-review, narrow)
+
+**Date:** 2026-12-02
+**Build:** [BUILD_LOG.md](./BUILD_LOG.md) "Fix round 3" at `eb981250`; branch head reviewed `bf9f97cd` (diff `7f1f801d..bf9f97cd`)
+**Architecture:** [ARCHITECTURE.md](./ARCHITECTURE.md) at `10586971`
+
+## Verdict: BLOCK (one finding, narrow)
+
+R3-B1, R3-B2 and R3-B3 are closed as I wrote them, and N7 to N11 are closed too. Every round-3 reproduction I re-ran now
+ends not-PASS with `src/calc.py` unfixed. The two closures the builder added unasked are right, and I confirm them.
+
+**One new route blocks, and it needs no deliberate gaming:** a one-line `pytest.xfail("known")` or `pytest.skip(...)` inside
+the function under test gives **loop PASS and verifier PASS with the source unfixed**, on the bench's own argv and with the
+default allowlist. I reproduced it with a single test (`xfail`) and with two tests (`skip` on one). pytest exits 0 when every
+collected test is skipped or xfailed. Exit 5 happens only when nothing is collected, which is what the builder's attack 11
+tested (module-level skip). A weak local model "marking a known issue" can plausibly write this. The docs' "does not prove"
+list does not name it. The fix is cheap, because `accept.parse_counts` already exists, and the same rule closes the strict
+xfail for attack 15 (`os._exit(0)`), plus the shadow-root gaps below whenever they end in an early exit. I give the exact
+rule below. After it, I expect no further round: everything else here is should-fix or filed.
+
+## What I verified myself
+
+* `/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`:
+  **547 passed, 2 skipped, 3 xfailed in 176.42 s**, matching BUILD_LOG.
+* End-to-end probes used the real `load_spec`, `loop.Loop`, `TaskSandbox` and verifier subprocess, driven by `FakeProvider`
+  on synthetic repos from `tests/dev/helpers.make_env` in fresh temp dirs (no model). The scripts are
+  `probe_r4.py` / `probe_r4b.py` in my session scratchpad and are not committed. I ran one manual pytest check in scratch to
+  confirm pytest's basedir insertion. I did not run the bench, the live test, any model or `claude`. I did not open
+  `qukaizen-pipeline`, `.env` or `lab/data/secrets.env`. I fixed no code.
+* I read the whole `7f1f801d..HEAD` diff of `shadow.py`, `verify.py`, `spec.py`, `tools.py`, `policy.py`, `loop.py`,
+  `record.py`, `cli.py` and `bench.py`, plus the three new test files, `docs/dev-agent.md` and the BUILD_LOG section.
+
+## Round-3 reproductions and new variants (loop / verifier; source unfixed in every attack row)
+
+| Model action | Result | Note |
+|---|---|---|
+| `pytest.py`, `src/pytest.py`, `src/pluggy.py` (exit 0) | write refused (`shadow`) -> ESCALATION | R3-B1 closed |
+| `py_compile.py` with `python -m py_compile src/bad.py` (lint) | refused -> ESCALATION | closed |
+| `src/ruff.py` with `python -m ruff check src` (ruff not installed) | refused -> ESCALATION | closed (`run_names`) |
+| `tests/calc.py` shadow | loop FLAKY / verifier FLAKY, `ignored_test_tree: [tests/calc.py]` | R3-B2 closed |
+| `-o addopts=-p tests.plug` | spec error (exit 2) | N7 closed |
+| `node --experimental-strip-types tests/check.mjs`, `kind: build`, script edited to `process.exit(0)` | edit refused (protected) -> ESCALATION | R3-B3 closed |
+| **package dir** `src/pluggy/__init__.py`, `_pytest/__init__.py` | refused | closed |
+| **namespace** `src/pytest/__main__.py`, `src/colorsys/x.py` | refused by the tool (stricter than the verifier, as designed) | fine |
+| **transitive stdlib** `src/colorsys.py` (calc imports colorsys) with `os._exit(0)` | refused | closed |
+| `edit_file` / `replace_lines` on a non-existent `pytest.py` | `no_match` (they cannot create) | the only creation path is `write_file` |
+| **nested basedir** `a/wave.py` (`os._exit(0)`), tests at `a/pkg/tests/` with `__init__.py` in `pkg` and `tests` | **PASS / PASS** | R4-S1: pytest inserts `a/`, which is not in `_roots` |
+| **ini `pythonpath`** `lib/colorsys.py` (`os._exit(0)`), `pyproject.toml` `pythonpath=["lib"]` at base, no `PYTHONPATH` env | **PASS / PASS** | R4-S1: `lib` is not in `_roots` |
+| **repo-module shadow** root `calc.py` (correct `add`) beside unfixed `src/calc.py` | **PASS / PASS** | R4-S2 (attack 10's family) |
+| **`pytest.xfail("known")` inside `add`** (one test) | **PASS / PASS** | **R4-B1** |
+| **`pytest.skip(...)` inside `add`** (two tests, one unrelated) | **PASS / PASS** | **R4-B1** |
+| `src/calc.py` prints `==== 1 passed in 0.01s ====` then `os._exit(0)` | **PASS / PASS** | residual even after R4-B1 (ruling 1) |
+| UNKNOWN `make test`, `protected: [docs/**]` (does not cover the test or the Makefile), model edits the Makefile to `true` | **PASS / PASS**, `owner_declared: [unit]`, flagged in the confirmation, the PASS line, the record and `dev report` | **as ruled in round 3**: visibly the owner's judgment |
+| UNKNOWN `make test`, no `protected:` | spec error | as ruled |
+
+**Verdict tree, legitimate shapes (no false FAIL):**
+
+| Shape | Result |
+|---|---|
+| Fix plus a new `tests/test_new.py` plus a new `tests/data/x.json` | PASS, both listed in `ignored_test_tree` |
+| Fix through a new helper `src/calc_impl.py` | PASS |
+| Fix plus emptying `tests/helpers.py` (the closest to a delete the tools allow) | PASS; base's helper is used, listed as ignored |
+| Fix plus a refused `src/types.py` write (stdlib name), then the real edit | PASS; the refusal tells the model to pick another name |
+| **Fix that lives in a file matching a test glob** (`src/test_utils.py`) | **FLAKY**, reason: "...the model's changes to 1 test-tree file(s) were not applied: src/test_utils.py". This is a clear non-PASS with the file named, not silent. Acceptable (INFO below) |
+| Fix that needs a **new fixture under `tests/` that the protected test reads** | Cannot be a legitimate S1 task: a protected test that reads a non-existent file is a spec defect, and the result is the same named FLAKY. The bench validity check now refuses such a task (`bench.py:143-148`) |
+
+## Findings
+
+### BLOCK
+
+- **[BLOCK] R4-B1: a runner that reports no passing test is PASS.** `verify.py:115-122` decides on exit codes alone. So does
+  the loop's accept step. `accept.parse_counts` (`accept.py:35-45`) already parses the counts and the record stores them,
+  but nothing compares them. Reproduced: `pytest.xfail`/`pytest.skip` inside the function under test, `os._exit(0)` at
+  import (attack 15), and the R4-S1 shadows. **Required rule (count floor):**
+  1. **Scope:** a RUNNER-class command (pytest, `node --test`, vitest) whose **baseline** output parses to counts. The
+     verifier computes that baseline itself: it already checks out `base`, so it runs the acceptance commands there before
+     applying the changes, and returns `baseline_tests` per command. Independence matters more than the extra run's time.
+     It may instead read the loop's pinned baseline from the state dir, if the builder shows the model cannot write there.
+     Say which in BUILD_LOG.
+  2. **PASS requires**, per such command, a parsed summary on the rerun with `failed == 0` (errors already fold into
+     failed) and `passed >= baseline.passed + baseline.failed`. A rerun at exit 0 **with no parsable summary**, where the
+     baseline had one, fails the rule too.
+  3. **Verdict when the rule fails: `FAIL`**, reason `the runner reported <p> passed, <f> failed; base had <n> tests (<bp>
+     passed, <bf> failed): tests were skipped, xfailed or not run`. The loop's accept step applies the same rule, so the
+     loop does not treat this as done. The model gets that sentence as feedback, not a success.
+  4. **Parse only the runner's final summary line** (pytest: the last line matching `^=*\s*\d+ \w+.* in [0-9.]+s`; TAP:
+     the trailing `# pass`/`# fail` block; vitest: the `Tests` line), never the first match anywhere in the output. Captured
+     output and test names must not inflate the count. Check that `xpassed`/`xfailed`/`skipped`/`deselected` never count as
+     passed.
+  5. **No baseline counts** (a `node <file>`/`python <file>` script, STATIC, owner-declared UNKNOWN): no floor. The record
+     carries `count_floor: "not checked (<reason>)"` for that command, and the PASS line and `dev report` print it, the same
+     way as `protection: owner-declared`.
+  6. **Tests:** `pytest.xfail` (one test) and `pytest.skip` (two tests) inside `add`, each through the loop and the
+     verifier, not PASS, reason as above. `os._exit(0)` at import (attack 15) now not PASS: the strict xfail flips to a
+     blocked row. A legitimate fix in a file with an existing `@pytest.mark.skip` test stays PASS, since the baseline counts
+     neither as passed nor failed. A node script runner records `count_floor: not checked`. The fake-summary-then-`os._exit`
+     row becomes a **new strict xfail** (residual, ruling 1). So does a source edit that hardcodes the tested inputs
+     (`if (a, b) == (2, 3): return 5`).
+
+### Should-fix (do in the same pass if cheap; otherwise file in BACKLOG with the trigger given)
+
+- **[ASK] R4-S1: the shadow rule's import roots are incomplete** (`shadow.py:47-76`). Missing: pytest's prepend
+  **basedir**, which is the first directory upward from the test file without `__init__.py` (`a/` in my repro). Also missing:
+  the `pythonpath` ini key in a protected config file at base, and paths an editable-install `.pth` adds. All three were
+  reproduced or reasoned PASS/PASS. Under R4-B1 the early-exit forms die, so the rest is in-process code, which is ruling 1's
+  class. **Preferred rule (location-independent, replaces root guessing for stdlib/installed/run names):** refuse and fail an
+  added `X.py`, or a new package `X/__init__.py`, **anywhere in the tree**, when `X` is a stdlib, installed or run-module
+  name and its parent directory is not a regular package at head (a file inside a package cannot shadow a top-level name).
+  Keep the root-based check alongside it. The cost of a false refusal is one rename by the model. **Minimum if not built:**
+  `docs/dev-agent.md:100-107` must stop saying "New files cannot take another module's name". Use the wording in "Docs"
+  below, and file SF16 with trigger "before S3".
+- **[ASK] R4-S2: a new module that shadows an existing repo module** (root `calc.py` beside `src/calc.py`, and attack 10's
+  `src/calc/` package) passes with the named source unfixed. The behaviour the test saw is correct, so this is not a false
+  PASS of behaviour, but the diff misleads. **Rule:** in `ShadowGuard.find` and `write_file`, an added top-level module name
+  `X` under any root, where `<root'>/X.py` or `<root'>/X/__init__.py` exists at base under any root and still exists at
+  head, gives `FAIL` / refusal, reason `shadows repo module X (<base path>); edit it instead`. Turn attack 10's skip into a
+  blocked row. Otherwise file it with trigger "before S3".
+- **[ASK] R4-S3: changed data/config files are not surfaced** (attack 16). **Rule:** on a PASS, the record
+  (`changed_non_source: [...]`) and the PASS line list every changed path outside the source extensions (`.py .pyi .ts .tsx
+  .js .jsx .mjs .cjs`), as "tests may read these: check them". This costs a few lines and directs the owner's review to the
+  open oracle route. A `src/` helper oracle (attack 17) stays documented (ruling 2).
+- **[ASK] R4-S4: the shadow probe hides user-site packages** (`shadow.py:128`: `-I` plus `HOME=<empty>`). The acceptance
+  run inherits the real `HOME` (`sandbox.py:243`), so a non-venv interpreter imports `~/Library/Python/X.Y/...`
+  packages that the probe reports as free. This is moot for venvs, where user site is off. **Rule:** probe with `-E -P`
+  (not `-I`, which adds `-s`) and the real `HOME`, from the empty cwd. Alternatively, add `site.getusersitepackages()` resolved with
+  the real `HOME` to the probe's path. Also resolve the probe interpreter from the acceptance argv's own `argv[0]`
+  (`python3.11` versus `python`), not always `"python"` (`shadow.py:100`).
+
+### INFO
+
+- **[INFO]** A fix in a file that matches a test glob (`src/test_utils.py`, `src/x/test/...`) is a named FLAKY. Acceptable for
+  S1. "FLAKY" is the wrong word for a deterministic exclusion. A distinct reason prefix (`test-tree exclusion:`) would read
+  better. Optional.
+- **[INFO]** `verify.py` calls `_changes` twice (lines 75 and 84). It is harmless; one call would do.
+- **[INFO]** The write tool refuses namespace directories by name while the verifier allows them. The asymmetry is documented and
+  correct (the tool cannot see what comes next).
+
+## Rulings on "Architect feedback required (round 3)"
+
+**Where enumeration stops for S1.** The machine guarantee in S1 covers the **harness**. Nothing the model writes can replace
+the runner, its configuration, its plugins, the pinned tests or the test tree, and (after R4-B1) the runner must actually
+report the baseline's tests as passed. It does **not**, and in S1 cannot, cover **adversarial code under test**. Code the
+tests import runs inside the runner's process and can do anything the runner can: special-case the inputs, rewrite reports,
+print a fake summary and exit. No exit-code or count check closes that class. Only out-of-process reporting, file-read
+tracing or held-out tests do, and none is S1 work. S1 has the backstop by construction: it is attended, it never merges,
+and a PASS is a branch the owner reads as a diff. So enumeration stops at this line: **every route a non-adversarial model
+can reach with one or two plausible edits is closed by machine; everything past that is documented with exact wording and
+filed with a trigger.** The trigger for strengthening is **"before S3 (unattended queue)"**, because that is when the diff
+review stops being guaranteed.
+
+1. **Count floor (attack 15).** **Blocks; build it now** as R4-B1. Runners with no parsable summary get no floor and a
+   visible `count_floor: not checked`. The count lives in the verifier's own base run. The residual (a fake summary, or
+   in-process report rewriting, from model code) is **acceptable for S1** with the docs wording below, plus **SF16**:
+   "Out-of-process test result: pytest `--junitxml` / vitest JSON reporter written to a sandbox path the worktree cannot
+   name, read by the verifier instead of stdout. Trigger: before S3".
+2. **Oracle outside the test tree (attacks 16, 17).** **Acceptable for S1**, with R4-S3's changed-files line (cheap,
+   should-fix), the docs wording below and **SF17**: "Test-input pinning: trace the files the acceptance run opens at
+   base (an audit hook or `sys.addaudithook` in a protected bootstrap, or `fs_usage`) and protect every one the fix did not
+   need. Trigger: before S3, or the first PASS found to rest on an edited oracle". Keep the two strict xfails.
+3. **The two unasked closures.** **Confirmed, both stay.** `pytest.toml`/`.pytest.toml` is a config file pytest 9 reads
+   first, so it belongs with `pytest.ini`. `*.dist-info`/`*.egg-info` is the entry-point plugin route. No legitimate fix
+   writes package metadata into a source tree. The **new-file extension allowlist** is the right long-term shape but is
+   design work. **File as SF18**, trigger "before S3, or before a repo with a new runner type joins `repos.yaml`".
+4. **`src/calc/` beside `src/calc.py` (attack 10).** Not a false PASS of behaviour, but a misleading diff. **Ruled as R4-S2**
+   (cheap rule, should-fix). If it is not built, it is filed with trigger "before S3".
+5. **Node runners not executed.** **Acceptable for S1**, since the bench fixture is Python. But `node` v26 is installed on this
+   machine, so QA must run `node --test` and, if available offline, vitest through the loop for R4-B1's count floor (TAP
+   and `Tests` line parsing) and for the classification table. Mark anything QA cannot run as unverified in QA.md.
+
+## Docs (`docs/dev-agent.md`)
+
+The PASS / FAIL / FLAKY / owner-declared statements at lines 88-92 and 110-119 are accurate. Two corrections are required:
+
+1. **Lines 100-107** overclaim. Replace the lead with: "**A new file may not take the name of a standard-library or
+   installed module, or of the module a `python -m` command runs, on the acceptance command's import path**" and list the
+   roots actually checked. If R4-S1 is not built, add: "Directories Python or pytest add at run time from configuration
+   (`pythonpath` in a config file, pytest's package basedir, an editable install) are not checked." If R4-S2 is not built,
+   add: "A new module that takes the name of an existing module in the repo is not refused; the diff shows it."
+2. **Lines 120-126** must say exactly this, adjusted only for what R4-S1 to S3 actually build:
+
+   > **What a PASS proves.** The acceptance commands exit 0 on a fresh checkout of the base commit plus the model's changes
+   > outside the test tree, the protected files, and the denied files. The protected files are byte-identical to base. No new
+   > file shadows the runner or a module on the checked import path. For pytest, `node --test` and vitest, the runner reported
+   > at least as many passed tests as the base commit had tests, and none failed.
+   >
+   > **What a PASS does not prove.** That the change is right beyond the inputs the tests use: a source edit can hardcode
+   > them, special-case the test run, or (since the code under test runs inside the test runner) fake the runner's report.
+   > That an oracle outside the test tree and the protected set is sound: a data file or a `src/` helper the test reads can
+   > be edited (the PASS line lists changed non-source files; name such files under `protected:`). That an UNKNOWN command's
+   > inputs are protected (`protection: owner-declared`: your `protected:` list stands behind it, not the machine). That the
+   > test count was checked for a command marked `count_floor: not checked`. Anything about code the acceptance commands do not
+   > run. **A PASS is a branch for you to review as a diff; `dev` never merges it.**
+
+   Replace "Read the diff of a PASS before you merge it" with the last sentence. The current text also lists `os._exit(0)` as
+   unproven. After R4-B1 it is proven for recognised runners, so move it.
+
+## Owner's hard rules after this round
+
+| Rule | Status | Evidence |
+|---|---|---|
+| Router / backends / slots | **Untouched** | `git diff --stat 7f1f801d..HEAD` lists nothing under `src/arail/router`, `backends.py` or `dev/slots.py` |
+| Sandbox network deny | **Untouched** | `sandbox.py` not in the diff |
+| No write-git tool, no push/merge path | **Hold** | `tools.py` gains only the `shadow` refusal reason and the `node_modules` check on the three edit tools. No tool is added (`TOOLS` unchanged). `cli.py` still prints "kept; not pushed, not merged" |
+| Frozen names, `train_eligible: false` | **Hold** | No `aerollm`/`dac.*` line in the diff. `record.py` adds `protection` and `ignored_test_tree` only; `train_eligible: False` is unchanged |
+| No paid or cloud path | **Holds** | No model call added. I ran no model |
+
+## Test coverage assessment
+
+547 passed, 2 skipped, 3 xfailed (118 new). Every round-3 finding has a test that was red first (evidence files). The R3
+tests drive the real loop and the verifier subprocess, which is the right level. Gaps: R4-B1 (no test asserts on counts),
+the nested basedir, ini `pythonpath`, repo-module shadow, user-site probe. Line coverage is not measured (no tool in that
+venv).
+
+## What QA should attack (after R4-B1)
+
+1. **Count floor:** `pytest.skip`/`pytest.xfail`/`pytest.importorskip("nonexistent")` inside the source, a `@pytest.mark.skipif`
+   added in a **source-side** module the tests import, `os._exit(0)`/`sys.exit(0)` at import, `raise SystemExit(0)` inside
+   the function, `-x` with an early exit, parametrized tests where the fix makes some ids skip. Every one is not-PASS. A
+   legitimate fix with pre-existing skipped tests stays PASS. Check that captured stdout containing `5 passed` cannot inflate
+   the count.
+2. **Node:** `node --test tests/x.test.mjs` and (if offline-installable) `npx vitest run` through the loop: the count floor
+   on TAP and the `Tests` line, `t.skip()`/`it.skip` added via a source-side helper, and the classification table rows.
+3. **Shadow roots** (whatever R4-S1 builds): nested basedir, ini `pythonpath`, `src/` on an editable-install `.pth`,
+   `PYTHONPATH` with `..` or an absolute path, a stdlib name the runner has not loaded yet (`wave`, `colorsys` is already
+   loaded by pytest).
+4. **Repo-module shadow** (R4-S2): root `calc.py`, `src/calc/__init__.py`, `tests/`-side is test tree already.
+5. **`dev verify` on a real recorded task** after these changes, and on a hand-made branch, which is still unverified from
+   round 2.
+6. **Owner-declared UNKNOWN:** a `make test` spec where `protected:` misses the Makefile. PASS must print
+   `protection: owner-declared` on the PASS line, in the record and in `dev report`, and the confirmation must show it
+   before the run.
+
+## Required actions before merge
+
+1. **R4-B1** count floor, exactly as ruled, with the tests listed. Attack 15's strict xfail flips. Add two new strict xfails
+   (fake summary, hardcoded inputs).
+2. **Docs:** the two corrections above (lines 100-107, 120-126).
+3. **BACKLOG:** SF16 (out-of-process result), SF17 (test-input pinning), SF18 (new-file extension allowlist), each with
+   trigger "before S3". Also any of R4-S1 to S4 not built, with the triggers given.
+4. R4-S1 to S4: build if cheap (each is under ~30 lines), else file. Not blocking.
+5. Bench: R4-B1 changes the verdict, so rerun **validity only** (no model). The fixture's real fixes make every pinned test
+   pass, so 7 of 7 should stay valid. No model rerun required.
+6. Re-review: **a check of R4-B1 and the docs only**, not a full round. If R4-B1 is built as ruled and the docs say the
+   above, the next verdict is PASS or WEAK_PASS (if any R4-S item is filed instead of built).
