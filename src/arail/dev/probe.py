@@ -187,9 +187,9 @@ def format_probe(rec: dict) -> list[str]:
         s = rec.get(mode)
         if not s:
             continue
-        lines.append(f"{mode}: {'PASS' if s['survived'] else 'FAIL'}  valid calls {n('probe.valid_calls', s['valid_calls'])} of "
-                     f"{BAR}, turns {n('probe.turns', s['turns'])}, name repairs {n('probe.repairs', s['repairs'])}, "
-                     f"{n('probe.wall_s', s['wall_s'])} s" + (f"  failed: {s['fail']}" if s["fail"] else ""))
+        lines.append(f"{mode}: {'PASS' if s['survived'] else 'FAIL'}  valid calls {n(f'probe.{mode}.valid_calls', s['valid_calls'])} of "
+                     f"{BAR}, turns {n(f'probe.{mode}.turns', s['turns'])}, name repairs {n(f'probe.{mode}.repairs', s['repairs'])}, "
+                     f"{n(f'probe.{mode}.wall_s', s['wall_s'])} s" + (f"  failed: {s['fail']}" if s["fail"] else ""))
     lines.append(f"tool mode chosen: {rec['tool_mode']}" + ("" if rec["usable"] else "  (slot is UNUSABLE for dev)"))
     lc = rec.get("long_context")
     if lc:

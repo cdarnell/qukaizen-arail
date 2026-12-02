@@ -86,5 +86,5 @@ def test_every_printed_number_has_a_legend_entry(tmp_path, monkeypatch):
     rec = probe.run_probe(FakeProvider([_native_model()]), SLOT)
     text = "\n".join(probe.format_probe(rec))
     assert "What the numbers mean" in text and "bar and why" in text and "the fault lives in" in text
-    for key in ("probe.valid_calls", "probe.long_context.target_tokens"):
+    for key in ("probe.native.valid_calls", "probe.long_context.target_tokens"):
         assert TEACHING[key]["label"] in text
