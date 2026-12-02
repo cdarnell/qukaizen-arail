@@ -116,3 +116,20 @@ def test_each_runner_reads_only_its_own_format(argv, out, want):
 
 def test_without_an_argv_every_format_is_still_tried():
     assert accept.final_summary(TAP) == {"passed": 1, "failed": 1}
+
+
+# ---- R5-I3: an argv that prints no summary line is named at spec load ----------------------------------------------------------------
+
+@pytest.mark.parametrize("extra", [["-qq"], ["-q", "-q"], ["-qqx"], ["--quiet", "-q"], ["-p", "no:terminal"], ["-pno:terminal"]])
+def test_an_argv_that_silences_the_summary_line_draws_a_spec_warning(tmp_path, extra):
+    from tests.dev.test_protected import PYTEST as PY, spec_with
+    e = H.make_env(tmp_path)
+    s = spec_with(e, [a for a in PY if a != "-q"] + extra + ["tests/test_calc.py"])
+    assert any("prints no summary line" in w and "count floor will not be checked" in w for w in s.warnings), s.warnings
+
+
+def test_a_normal_pytest_argv_draws_no_summary_warning(tmp_path):
+    from tests.dev.test_protected import PYTEST as PY, spec_with
+    e = H.make_env(tmp_path)
+    assert not [w for w in spec_with(e, PY + ["tests/test_calc.py"]).warnings if "summary" in w]
+    assert not [w for w in spec_with(e, ["python", "-m", "pytest", "-k", "quick", "tests/test_calc.py"]).warnings if "summary" in w]

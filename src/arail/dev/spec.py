@@ -416,6 +416,28 @@ def _parse_acceptance(raw: Any, repo: RepoEntry) -> list[Acceptance]:
     return out
 
 
+def _silences_summary(argv: list[str]) -> bool:
+    """Whether a pytest argv turns off the final summary line: ``-qq`` (two ``q``), ``--quiet`` twice, or ``-p no:terminal``."""
+    from arail.dev.accept import runner_kind
+    if runner_kind(argv) != "pytest":
+        return False
+    quiet = 0
+    for i, t in enumerate(argv):
+        if t == "--quiet":
+            quiet += 1
+        elif re.fullmatch(r"-[A-Za-z]+", t):
+            quiet += t.count("q")
+        if (t == "-p" and argv[i + 1:i + 2] == ["no:terminal"]) or t == "-pno:terminal":
+            return True
+    return quiet >= 2
+
+
+def _summary_warnings(acceptance: list) -> list[str]:
+    """Review R5-I3: say before the run that the count floor cannot be checked for this argv."""
+    return [f"acceptance[{i}] argv prints no summary line; the count floor will not be checked for it (drop -qq / -p no:terminal)"
+            for i, a in enumerate(acceptance) if _silences_summary(list(a.argv))]
+
+
 def _fix_surface_warnings(acceptance: list, derived: list[str]) -> list[str]:
     """Review N10: a test target that sits on an import root (``src``) protects the code the task is meant to change."""
     out = []
@@ -484,7 +506,7 @@ def load_spec(raw: dict, allowlist: dict[str, RepoEntry], *, now_slug: str = "")
                             "reads cannot be told from the code you asked to change: list them under `protected:`, or use a known runner")
         owner_declared.append(a.id)
     derived = [g for i, a in enumerate(acceptance) for g in acceptance_protected(repo, base, a, f"acceptance[{i}].argv")]
-    warnings = _fix_surface_warnings(acceptance, derived)
+    warnings = _fix_surface_warnings(acceptance, derived) + _summary_warnings(acceptance)
     for g in [*policy.DEFAULT_PROTECTED, *[str(g) for g in raw.get("protected") or []], *derived]:
         if g not in protected:
             protected.append(g)
