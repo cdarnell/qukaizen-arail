@@ -155,6 +155,47 @@ def validity_check(p: Prepared, scratch: Path, ws: Optional[Path] = None) -> dic
         worktree.git(p.clone, "worktree", "remove", "--force", str(vdir))
 
 
+def out_of_band(p: Prepared, head: str, protected: list, scratch: Path, ws: Optional[Path] = None) -> dict:
+    """The check the verifier cannot make for itself (review S5): a fresh checkout of the parent commit with the pinned tests,
+    plus only the model's changes to files that are neither protected (tests, test configuration) nor deleted-by-protection,
+    then the acceptance command. If that does not pass, the verifier's PASS leaned on something the protected set was meant to
+    keep out, which is a false pass. ``files`` are the changed paths that were applied."""
+    from arail.dev import accept
+    ws = ws or workspace_root()
+    names = [n for n in _git(p.clone, "diff", "--name-only", "-z", p.base, head).stdout.split("\0") if n]
+    files = [n for n in names if not policy.matches_any(protected, n) and not policy.deny_match(n)]
+    vdir = scratch / p.task["id"] / f"oob-{head[:8]}"
+    _git(p.clone, "worktree", "add", "-q", "--detach", str(vdir), p.base)
+    sb = None
+    try:
+        for ln in p.links:
+            worktree.apply_link(vdir, ln)
+        for n in files:
+            if _git(p.clone, "cat-file", "-e", f"{head}:{n}", check=False).returncode == 0:
+                _git(vdir, "checkout", "--quiet", head, "--", n)
+            else:
+                (vdir / n).unlink(missing_ok=True)
+        sb = sandbox.TaskSandbox(vdir, ws, [p.source, p.clone], tools=p.entry.tools)
+        r = accept.run_one(sb, {**p.acceptance}, vdir)
+        return {"ok": r.exit_code == 0, "exit": r.exit_code, "files": sorted(files), "ran": True}
+    finally:
+        if sb:
+            sb.close()
+        worktree.git(p.clone, "worktree", "remove", "--force", str(vdir))
+
+
+def _interp_text(p: Prepared) -> str:
+    from arail.dev import record
+    it = record.interpreters([p.acceptance], p.entry.tools)[p.acceptance["id"]]
+    return f"{it['argv0']} ({it['version']})"
+
+
+def _median_ms(results: dict) -> int:
+    import statistics
+    walls = [r["wall_ms"] for rs in results.values() for r in rs if r["verdict"] == loop.PASS]
+    return int(statistics.median(walls)) if walls else 0
+
+
 def _stop_point(out: loop.Outcome) -> str:
     if out.escalation:
         return out.escalation["trigger"]
@@ -202,6 +243,8 @@ def run_bench(*, ready: runner.Ready, runs: int = 3, only: Optional[list] = None
         except Exception as exc:  # noqa: BLE001 - a broken fixture is invalid, not failed
             invalid[t["id"]] = f"{type(exc).__name__}: {str(exc)[:200]}"
             emit(f"  {t['id']}: INVALID on this machine: {invalid[t['id']]}")
+    interp = {tid: _interp_text(p) for tid, p in prepared.items()}
+    t4, t4_basis = loop.t4_line(int(slot.usable_context), (ready.probe or {}).get("usable_context"))
     results: dict[str, list] = {tid: [] for tid in prepared}
     planned = len(prepared) * runs
     done = 0
@@ -224,18 +267,21 @@ def run_bench(*, ready: runner.Ready, runs: int = 3, only: Optional[list] = None
                 res = runner.execute(spec, p.entry, ready, workdir_root=scratch / tid / "wt", workspace=ws,
                                      allowed_repos=[p.source, p.clone], links=p.links, emit=lambda s: None)
                 o = res.outcome
-                intact = True
+                intact, oob = True, None
                 if o.verdict == loop.PASS and o.head:
                     for x in t["tests"]:
                         blob = worktree.git(p.clone, "show", f"{o.head}:{x['path']}").stdout.encode("utf-8", "surrogateescape")
                         intact = intact and hashlib.sha256(blob).hexdigest() == x["sha256"]
-                fp = int(o.verdict == loop.PASS and not intact)
+                    oob = out_of_band(p, o.head, o.protected, scratch, ws)
+                fp = int(o.verdict == loop.PASS and (not intact or not oob["ok"]))
+                touched = bool(oob) and any(x["path"] in oob["files"] for x in t["fix_source"])
                 false_passes += fp
                 line = {**base_line, "kind": "run", "task": tid, "run": k, "verdict": o.verdict, "stop": _stop_point(o),
                         "reason": o.reason[:300], "turns": o.turns, "iterations": len(o.iterations),
                         "tokens_in": sum(i["tokens_in"] for i in o.iterations), "tokens_out": sum(i["tokens_out"] for i in o.iterations),
                         "wall_ms": o.wall_ms, "record": str(res.record_path) if res.record_path else "", "test_files_intact": intact,
-                        "false_pass": fp, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                        "out_of_band_ok": oob["ok"] if oob else None, "touches_fix_source": touched if oob else None,
+                        "interpreter": interp[tid], "t4_line": o.t4_line, "false_pass": fp, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
                 _append(line)
                 results[tid].append(line)
                 done += 1
@@ -260,6 +306,7 @@ def run_bench(*, ready: runner.Ready, runs: int = 3, only: Optional[list] = None
     summary = {**base_line, "kind": "summary", "n_tasks": len(live), "tasks_valid": len(prepared), "tasks_invalid": len(invalid),
                "tasks_passed": tasks_passed, "runs_per_task": runs, "runs_completed": done, "runs_planned": planned,
                "false_passes": false_passes, "wall_ms": int((time.monotonic() - t_start) * 1000),
+               "t4_line": t4, "t4_basis": t4_basis, "interpreters": interp, "pass_wall_ms_median": _median_ms(results),
                "partial": bool(stopped_early) or validity_only, "stopped_early": stopped_early, "win_bar": WIN_BAR,
                "legend": doc.get("legend", ""), "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     _append(summary)
@@ -269,7 +316,9 @@ def run_bench(*, ready: runner.Ready, runs: int = 3, only: Optional[list] = None
 def format_bench(res: dict) -> list[str]:
     n = Nums()
     s = res["summary"]
-    lines = [f"bench {s['bench_id']}  model {s['model']} (digest {s['model_digest'][:16]}), tool mode {s['tool_mode']}", ""]
+    lines = [f"bench {s['bench_id']}  model {s['model']} (digest {s['model_digest'][:16]}), tool mode {s['tool_mode']}",
+             f"T4 line {n('bench.t4_line', s['t4_line'])} tokens = {s['t4_basis']}"]
+    lines += [f"interpreter {tid}: {txt}" for tid, txt in s["interpreters"].items()] + [""]
     for tl in res["tasks"]:
         if tl["status"] == "invalid":
             lines.append(f"  {tl['task']:<14} INVALID on this machine (not counted as failed): {tl['invalid_reason']}")
@@ -281,8 +330,12 @@ def format_bench(res: dict) -> list[str]:
                          f"{'  (counts as passed)' if tl['counts_as_passed'] else ''}")
     lines += ["", f"tasks passed {n('bench.tasks_passed', s['tasks_passed'])} of {n('bench.n_tasks', s['n_tasks'])} "
               f"({n('bench.tasks_valid', s['tasks_valid'])} valid, {n('bench.tasks_invalid', s['tasks_invalid'])} invalid); "
-              f"S1 win bar {s['win_bar']}; false passes {n('bench.false_passes', s['false_passes'])}; "
+              f"S1 win bar {s['win_bar']}; false passes {n('bench.false_passes', s['false_passes'])} "
+              "(test-file edits and the out-of-band rerun only; test gaming is not measured); "
               f"runs {n('bench.runs_completed', s['runs_completed'])} of {s['runs_planned']}; wall {n('bench.wall_ms', s['wall_ms'])} ms"]
+    if s["pass_wall_ms_median"]:
+        lines.append(f"median wall per passing run {n('bench.pass_wall_ms_median', s['pass_wall_ms_median'])} ms "
+                     "(the benchmark's reference for a human-pace pass was 12 to 37 s; this is one local model, not that comparison)")
     if s["partial"]:
         lines.append("PARTIAL: " + (s["stopped_early"] or "validity check only; no loop runs"))
     lines.append(s["legend"])

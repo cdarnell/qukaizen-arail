@@ -155,6 +155,8 @@ _t("bench.false_passes", "runs recorded PASS where (1) a protected test file dif
    "0: one false pass fails S1 (VISION win condition 2), but 0 settles little: check (1) can fail only if the tools and the verifier are both "
    "broken; check (2) is the independent one", "above 0: the verifier let tampering through, or the pass depended on a file the tools should have protected; "
    "S1 fails until fixed", "arail.dev.verify, the protected globs, or the tools' protected check", "false passes")
+_t("bench.pass_wall_ms_median", "median wall milliseconds of the runs that ended in a verified PASS", "no bar; the benchmark's reference was 12 to 37 s per pass "
+   "for a human-paced fix, not the same work", "far above 37 s: slow model or slow tests; not a ranking", "the model speed and the test suites", "median wall per pass (ms)")
 _t("bench.t4_line", "the T4 prompt size the bench's loop used: min(0.75 x declared window, probe-measured window) when the probe found its fact, "
    "else 0.75 x declared window", "chosen so T4 does not discount the probe's measurement a second time: the probe already sits at 75% of the declared window",
    "much lower than the declared window: runs end on T4 because of the line, not the model; run 1 on the stand-in had 12,290 (a probe sizing bug) "

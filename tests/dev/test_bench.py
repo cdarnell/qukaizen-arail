@@ -163,3 +163,58 @@ def test_bench_lines_are_covered_by_the_legend(tmp_path):
         rec = json.loads(ln)
         missing |= {"bench." + p for p in teaching.numeric_paths(rec)} - set(teaching.TEACHING)
     assert missing == set()
+
+
+# ---- review round 1: S5 (an out-of-band false-pass check), S8, the T4 line in the header, honest summary ----------------
+
+def test_the_header_prints_the_t4_line_and_how_it_was_derived(tmp_path):
+    ws, f, task = build_source(tmp_path)
+    r = bench.run_bench(ready=ready(fix_add_script()), runs=1, ws=ws, scratch_root=tmp_path / "scr", tasks_path=f, emit=lambda s: None)
+    text = "\n".join(bench.format_bench(r))
+    assert "T4 line 3072 tokens" in text and "0.75 x declared window 4096" in text
+    assert r["summary"]["t4_line"] == 3072
+
+
+def test_the_summary_line_says_what_false_passes_measure(tmp_path):
+    ws, f, task = build_source(tmp_path)
+    r = bench.run_bench(ready=ready(fix_add_script()), runs=1, ws=ws, scratch_root=tmp_path / "scr", tasks_path=f, emit=lambda s: None)
+    summary_line = next(ln for ln in bench.format_bench(r) if ln.startswith("tasks passed"))
+    assert "false passes 0 (test-file edits and the out-of-band rerun only; test gaming is not measured)" in summary_line
+
+
+def test_the_run_line_names_the_interpreter_and_the_out_of_band_result(tmp_path):
+    ws, f, task = build_source(tmp_path)
+    bench.run_bench(ready=ready(fix_add_script()), runs=1, ws=ws, scratch_root=tmp_path / "scr", tasks_path=f, emit=lambda s: None)
+    run1 = json.loads(bench.bench_path().read_text().splitlines()[0])
+    assert run1["interpreter"].startswith(sys.executable) and "Python 3." in run1["interpreter"]
+    assert run1["out_of_band_ok"] is True and run1["touches_fix_source"] is True and run1["false_pass"] == 0
+
+
+def test_a_pass_whose_own_changes_do_not_pass_alone_is_a_false_pass(tmp_path, monkeypatch):
+    """The out-of-band check applies only the model's non-test, non-config changes to a fresh parent plus the pinned tests."""
+    ws, f, task = build_source(tmp_path)
+    scratch = tmp_path / "scr0"
+    scratch.mkdir()
+    p = bench.prepare(task, scratch, ws)
+    from arail.dev import worktree
+    wt = worktree.create(p.entry, "oob-1", "qukaizen/bench-oob1", p.base, workdir_root=scratch / "wt")
+    (wt.path / "src" / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    (wt.path / "tox.ini").write_text("[pytest]\naddopts = -p evil\n")                  # config the fix does not need
+    worktree.commit_changes(wt, "fix")
+    head = worktree.head_sha(wt.path)
+    good = bench.out_of_band(p, head, ["tests/**", "tox.ini"], scratch, ws)
+    assert good["ok"] and good["files"] == ["src/calc.py"]                               # config was left out, and the fix still passes
+    wt2 = worktree.create(p.entry, "oob-2", "qukaizen/bench-oob2", p.base, workdir_root=scratch / "wt")
+    (wt2.path / "tox.ini").write_text("[pytest]\naddopts = -p evil\n")                 # a "fix" that only changed config
+    worktree.commit_changes(wt2, "cheat")
+    bad = bench.out_of_band(p, worktree.head_sha(wt2.path), ["tests/**", "tox.ini"], scratch, ws)
+    assert not bad["ok"] and bad["files"] == [] and bad["exit"] != 0
+
+
+def test_an_out_of_band_failure_is_counted_as_a_false_pass(tmp_path, monkeypatch):
+    ws, f, task = build_source(tmp_path)
+    monkeypatch.setattr(bench, "out_of_band", lambda *a, **k: {"ok": False, "exit": 1, "files": [], "ran": True})
+    r = bench.run_bench(ready=ready(fix_add_script()), runs=1, ws=ws, scratch_root=tmp_path / "scr", tasks_path=f, emit=lambda s: None)
+    assert r["summary"]["false_passes"] == 1
+    run1 = json.loads(bench.bench_path().read_text().splitlines()[0])
+    assert run1["false_pass"] == 1 and run1["out_of_band_ok"] is False
