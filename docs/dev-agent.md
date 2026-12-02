@@ -210,12 +210,32 @@ directory the profile does not make writable. The text that ran is kept as `sand
   through another process are denied by operation: user preferences (`defaults write`, through `cfprefsd`; QA2-M5), Apple
   Events, LaunchServices opens, launchd job submission, NVRAM writes and distributed notifications (`OP_DENY`). The one terminal it may write to is the process's
   own controlling tty, and a run has none (no other `/dev/ttys*`). After every run, and on a timeout or interrupt, the harness kills the
-  child's process group and then sweeps `ps -E` for every process that still carries the run's token (`ARAIL_DEV_RUN_TOKEN`
-  in its environment), repeating until none is left or 3 s pass, so a grandchild that called `setsid` or was re-parented to
-  launchd does not outlive the run (QA2-M6). **Not covered:** a process that execs with an empty environment and detaches has
-  no token and survives (BACKLOG SF24). The harm is bounded: the verdict is computed from git objects committed before the
-  late write, the record keeps that head commit, and a late write leaves the task worktree dirty, so `dev verify` says FAIL
-  ("uncommitted or untracked changes") and `dev continue` refuses until you look.
+  child's process group and then sweeps `ps -E` for every process that still carries the run's token
+  (`ARAIL_DEV_RUN_TOKEN` **in its environment**: a process that only has the word in its argv is never touched), kills
+  each hit with its process group, and repeats until 3 scans in a row find none or 3 s pass, so a grandchild that called
+  `setsid` or was re-parented to launchd does not outlive the run (QA2-M6). `ps` cannot read the environment of a
+  process that forks without exec every few milliseconds, so the sweep also kills an orphan of yours, in a process group born
+  after the run's child, whose command line `ps` shows only as `(name)` (QA3-L1; the one kill that rests on circumstance
+  and not on the token). The survivor count a run reports is the last scan that still saw a hit, not proof that none is
+  left. **Not covered:** a process that execs with an empty environment and detaches has no token and survives, and a
+  forker that `ps` lists with a readable command line but faster than a scan may too (BACKLOG SF24). The harm is bounded
+  by what is checked afterwards, not by the kill: the verdict is computed from git objects committed before any late
+  write, the record keeps that head commit, and a write that lands after hand-back, to a tracked path, an untracked path
+  **or a git-ignored path**, makes `dev verify` say FAIL and `dev continue` refuse until you look.
+* **What the task worktree holds at hand-back, and what you may assume (QA3-L2).** Code run in the sandbox can write
+  anything inside the worktree, including paths git ignores (`tests/__pycache__/*.pyc`, a `.pth`, a `conftest.py` in an
+  ignored directory), and the owner who later runs the tests there runs it **outside** the sandbox. So before the verifier
+  and again before the record is written, the harness removes every file that is not in the committed tree, that git does
+  not list as untracked, and that the harness did not link itself (`node_modules` links). That is decided from the commit
+  and the filesystem, not from the ignore rules, so a `.gitignore` the model adds cannot hide a file (`.git` is not
+  writable from the sandbox, so `info/exclude` cannot be edited by it). The count is `swept_ignored` in the record, with
+  a legend in `dev report`. You can assume: at hand-back the worktree holds the committed tree, anything git shows as untracked
+  or modified, and the harness's links. You cannot assume: (a) the contents of a harness link that is a copy
+  (`mode: clone`) or any directory holding its own `.git`, which the sweep does not look into; (b) that nothing was written
+  after the hand-back by a process the sweep missed (it is found by `dev verify` and `dev continue`, not prevented); (c) that
+  the model's *committed* files are safe to execute: a hostile `conftest.py` or test helper in the diff is in `git log -p`
+  and runs unsandboxed if you run it, so read the diff before running tests in that worktree. The files that were swept
+  are gone: the worktree is not a build cache.
 * **Reads:** file *contents* in the workspace root are denied except the task worktree and the allowlisted repos (a
   `stat` and a listing of the worktree still work, because pytest and git stat every entry). `qukaizen-pipeline` is
   unreadable under the workspace root and, by name, anywhere on the machine. Inside the allowed trees `.env*` (not
