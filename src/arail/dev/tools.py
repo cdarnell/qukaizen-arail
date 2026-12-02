@@ -12,8 +12,11 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import tempfile
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -25,6 +28,8 @@ RESULT_CAP = 8000
 READ_LINES = 200
 SEARCH_HITS = 50
 LIST_ENTRIES = 200
+SEARCH_LINE_CAP = 2000
+SEARCH_TIMEOUT_S = 5
 WRITE_CAP = 200_000
 GIT_VERBS = ("status", "diff", "log", "show")
 EDIT_REASONS = ("stale_version", "no_match", "ambiguous", "protected", "out_of_range", "denied", "not_text", "exists", "bad_args")
@@ -116,6 +121,25 @@ def _window(path: str, text: str, around: int) -> str:
     return f"{path} lines {s}-{e} of {n} version={version_of(text.encode())}\n{_numbered(lines, s, e)}"
 
 
+@contextmanager
+def _deadline(seconds: int):
+    """SIGALRM deadline for a model-supplied regex (the regex engine checks signals while matching). Where signals cannot
+    be used (not the main thread) there is no deadline; the per-line cap still bounds the damage."""
+    if threading.current_thread() is not threading.main_thread() or not hasattr(signal, "setitimer"):
+        yield
+        return
+
+    def _raise(signum, frame):
+        raise TimeoutError("search timed out")
+    old = signal.signal(signal.SIGALRM, _raise)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
 class ToolRunner:
     def __init__(self, ctx: ToolContext) -> None:
         self.ctx = ctx
@@ -189,6 +213,14 @@ class ToolRunner:
                           "read", True, path=rel)
 
     def _t_search(self, pattern: str, glob: Optional[str] = None) -> ToolResult:
+        try:
+            with _deadline(SEARCH_TIMEOUT_S):
+                return self._search(pattern, glob)
+        except TimeoutError:
+            return ToolResult(f"error (search_timeout): the pattern took more than {SEARCH_TIMEOUT_S} s; use a simpler pattern or a glob",
+                              "error", False, "search_timeout")
+
+    def _search(self, pattern: str, glob: Optional[str] = None) -> ToolResult:
         if not pattern:
             return ToolResult("error (bad_args): empty pattern", "error", False, "bad_args")
         try:
@@ -213,7 +245,7 @@ class ToolRunner:
                 if b"\x00" in data[:4096]:
                     continue
                 for i, ln in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
-                    if rx.search(ln):
+                    if rx.search(ln[:SEARCH_LINE_CAP]):
                         hits.append(f"{rel}:{i}: {ln.strip()[:200]}")
                         if len(hits) >= SEARCH_HITS:
                             return ToolResult(_cap("\n".join(hits) + f"\n... stopped at {SEARCH_HITS} hits"), "search", True)

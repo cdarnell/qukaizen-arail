@@ -183,3 +183,17 @@ def test_tool_list_has_no_write_git_or_shell_verb():                          # 
     blob = str(T.TOOLS).lower()
     for word in ("push", "merge", "checkout", "bash", "curl"):
         assert word not in blob, word
+
+
+def test_a_catastrophic_search_pattern_times_out_instead_of_hanging_the_loop(wt, monkeypatch):     # review nit
+    import time
+    monkeypatch.setattr(T, "SEARCH_TIMEOUT_S", 1)
+    (wt / "src" / "evil.txt").write_text("a" * 40 + "!\n")
+    t0 = time.monotonic()
+    r = make(wt).call("search", {"pattern": "(a+)+$"})
+    assert time.monotonic() - t0 < 10 and not r.ok and "timed out" in r.text
+
+
+def test_search_ignores_the_tail_of_a_very_long_line(wt):
+    (wt / "src" / "long.txt").write_text("x" * 5000 + "needle\n")
+    assert make(wt).call("search", {"pattern": "needle"}).text == "no matches"                      # lines are cut at 2,000 characters
