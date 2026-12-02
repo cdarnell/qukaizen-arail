@@ -178,3 +178,44 @@ def self_test() -> tuple[bool, str]:
         return True, ""
     finally:
         shutil.rmtree(base, ignore_errors=True)
+
+
+def resolve_argv(argv: list[str], tools: dict[str, str]) -> list[str]:
+    """Map a bare interpreter name to the repo's configured interpreter, else the one running ``dev``."""
+    import re
+    head = os.path.basename(argv[0])
+    if re.fullmatch(r"python[0-9.]*", head) and not os.path.isabs(argv[0]):
+        return [tools.get("python") or sys.executable, *argv[1:]]
+    if argv[0] in tools:
+        return [tools[argv[0]], *argv[1:]]
+    return list(argv)
+
+
+class TaskSandbox:
+    """One task's sandbox: a rendered profile, a private temp dir and a scrubbed environment.
+
+    ``run`` is the only way the dev agent starts a subprocess for model-influenced code.
+    """
+
+    def __init__(self, worktree: Path, workspace: Path, allowed_repos: list[Path],
+                 tools: Optional[dict[str, str]] = None, base_env: Optional[dict[str, str]] = None) -> None:
+        from arail.dev.policy import scrub_env
+        self.worktree = Path(os.path.realpath(worktree))
+        self.tools = dict(tools or {})
+        self.tmp = Path(tempfile.mkdtemp(prefix="arail-dev-task-"))
+        self.profile_text = render_profile(worktree=self.worktree, tmp=self.tmp, workspace=workspace,
+                                           allowed_repos=allowed_repos)
+        self.profile_path = self.tmp / "profile.sb"
+        self.profile_path.write_text(self.profile_text)
+        self.env = scrub_env(dict(base_env if base_env is not None else os.environ))
+        self.env["TMPDIR"] = str(self.tmp)
+        self.env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+
+    def run(self, argv: list[str], *, cwd: Optional[Path] = None, env_extra: Optional[dict[str, str]] = None,
+            timeout_s: float = 300.0) -> SandboxResult:
+        env = {**self.env, **(env_extra or {})}
+        return run_sandboxed(resolve_argv(argv, self.tools), cwd=cwd or self.worktree, profile_path=self.profile_path,
+                             env=env, timeout_s=timeout_s, tmp=self.tmp)
+
+    def close(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
