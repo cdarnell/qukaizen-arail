@@ -415,7 +415,7 @@ class ToolRunner:
         r = self.run_acceptance(a)
         tail = "\n".join(r.output.strip().splitlines()[-60:])
         head = "TIMED OUT" if r.timed_out else f"exit code {r.rc}"
-        floor, why = accept.check_floor(a["argv"], self.ctx.baseline_tests.get(id), accept.final_summary(r.output), r.rc)
+        floor, why = accept.check_floor(a["argv"], self.ctx.baseline_tests.get(id), accept.final_summary(r.output, a["argv"]), r.rc)
         if r.rc == 0 and floor == "failed":
             head = f"exit code 0 but {why}"
         return ToolResult(f"{id}: {head} in {r.seconds:.1f}s\n{tail}", "run", r.rc == 0 and floor != "failed", None, None, r.rc, id)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,7 +26,8 @@ class AcceptanceResult:
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-_PYTEST_LINE = re.compile(r"^=*\s*(\d+ [A-Za-z]+(?:, \d+ [A-Za-z]+)*) in \d+(?:\.\d+)?s(?: \(\d+:\d\d:\d\d\))?\s*=*$")
+_ITEM = r"\d+ [A-Za-z]+(?: [A-Za-z]+)?"                 # "3 passed", and pytest 9's "2 subtests passed"
+_PYTEST_LINE = re.compile(rf"^=*\s*({_ITEM}(?:, {_ITEM})*) in \d+(?:\.\d+)?s(?: \(\d+:\d\d:\d\d\))?\s*=*$")
 _PYTEST_NONE = re.compile(r"^=*\s*no tests ran in \d+(?:\.\d+)?s")
 _WORD = re.compile(r"(\d+) ([A-Za-z]+)")
 _TAP = re.compile(r"^(?:# |\u2139 )(pass|fail|cancelled) (\d+)\s*$", re.M)
@@ -35,6 +37,8 @@ _MOCHA = re.compile(r"^\s*(\d+) (passing|failing)\b", re.M)
 
 
 def _pytest(lines: list[str]) -> Optional[dict]:
+    """``passed`` and ``failed`` (errors folded into failed); ``errors`` and ``not_run`` (skipped, xfailed, xpassed, deselected) only when
+    non-zero, so a plain summary stays ``{passed, failed}``. ``N subtests passed`` is not a test (a failed subtest already fails its test)."""
     for ln in reversed(lines):
         if _PYTEST_NONE.match(ln):
             return {"passed": 0, "failed": 0}
@@ -43,7 +47,14 @@ def _pytest(lines: list[str]) -> Optional[dict]:
             c: dict[str, int] = {}
             for n, w in _WORD.findall(m.group(1)):
                 c[w] = c.get(w, 0) + int(n)
-            return {"passed": c.get("passed", 0), "failed": c.get("failed", 0) + c.get("error", 0) + c.get("errors", 0)}
+            errs = c.get("error", 0) + c.get("errors", 0)
+            out = {"passed": c.get("passed", 0), "failed": c.get("failed", 0) + errs}
+            if errs:
+                out["errors"] = errs
+            not_run = sum(c.get(w, 0) for w in ("skipped", "xfailed", "xpassed", "deselected"))
+            if not_run:
+                out["not_run"] = not_run
+            return out
     return None
 
 
@@ -65,25 +76,52 @@ def _tokens(line: str, words: tuple[str, ...]) -> dict:
     return out
 
 
-def final_summary(output: str) -> dict:
+def runner_kind(argv: Optional[list[str]]) -> Optional[str]:
+    """Which summary format a command prints: ``pytest``, ``tap`` (``node --test``), ``vitest``, ``jest``, ``mocha``, ``other`` (a runner
+    this harness does not read, or no runner), or None when no argv is given (every format is tried)."""
+    if argv is None:
+        return None
+    from arail.dev.spec import _python_invocation
+    if not argv:
+        return "other"
+    head = os.path.basename(argv[0])
+    if re.fullmatch(r"python[0-9.]*", head):
+        inv = _python_invocation(argv)
+        return "pytest" if inv and inv[0] == "module" and inv[1] == "pytest" else "other"
+    if head == "node":
+        return "tap" if "--test" in argv[1:] else "other"
+    names = [head] + (argv[1:4] if head in ("npx", "pnpm", "yarn", "bunx", "npm") else [])
+    for n in names:
+        if n in ("pytest", "py.test"):
+            return "pytest"
+        if n in ("vitest", "jest", "mocha"):
+            return n
+    return "other"
+
+
+def final_summary(output: str, argv: Optional[list[str]] = None) -> dict:
     """``{"passed": n, "failed": n}`` from the runner's own FINAL summary line (pytest, ``node --test``, vitest, jest, mocha), else ``{}``.
 
     Only that line counts (review R4-B1): never the first match anywhere in the output, so a test name or captured output that looks
     like a summary cannot inflate the count. ``skipped``, ``xfailed``, ``xpassed``, ``deselected``, ``todo`` and ``cancelled`` never count as passed;
-    errors and cancelled tests count as failed. unittest and other runners print no line read here: ``{}`` (the count floor is then not checked)."""
+    errors and cancelled tests count as failed. unittest and other runners print no line read here: ``{}`` (the count floor is then not checked).
+    With ``argv`` only the format that runner prints is read (review R5-I1): a pytest-shaped line printed by a ``node --test`` run is not a summary."""
     text = _ANSI.sub("", output)
+    kind = runner_kind(argv)
+    if kind == "other":
+        return {}
     lines = text.splitlines()
-    got = _pytest(lines)
-    if got is None:
+    got = _pytest(lines) if kind in (None, "pytest") else None
+    if got is None and kind in (None, "tap"):
         got = _tap(text)
-    if got is None:
-        for rx in (_VITEST, _JEST):
+    if got is None and kind in (None, "vitest", "jest"):
+        for rx in ((_VITEST, _JEST) if kind is None else ((_VITEST,) if kind == "vitest" else (_JEST,))):
             hits = rx.findall(text)
             if hits:
                 t = _tokens(hits[-1], ("passed", "failed"))
                 got = {"passed": t.get("passed", 0), "failed": t.get("failed", 0)}
                 break
-    if got is None:
+    if got is None and kind in (None, "mocha"):
         hits = _MOCHA.findall(text)
         if hits:
             last: dict[str, int] = {}
@@ -101,7 +139,9 @@ def check_floor(argv: list[str], base: Optional[dict], now: Optional[dict], exit
 
     A non-zero exit is ``n/a (exit <rc>)`` with no sentence: the command failed on its own and the floor says nothing (review R5-A3).
     Scope: a recognised test runner whose BASE run printed a summary. Rule: the rerun printed a summary with no failed test and at least as
-    many passed tests as base had tests (passed plus failed). Skipped, xfailed and not-run tests are not passed, so they cannot hide a test."""
+    many passed tests as base had tests (passed plus failed). Skipped, xfailed and not-run tests are not passed, so they cannot hide a test.
+    Review R5-A1: pytest counts a test that fails and errors in teardown twice (``1 failed, 1 error``). When base had errors, the floor is
+    ``passed >= base.passed + (base.failed - base.errors)`` and the rerun's skipped, xfailed, xpassed and deselected tests may not exceed base's."""
     if exit_code != 0:
         return f"n/a (exit {exit_code})", ""
     from arail.dev.spec import is_test_runner
@@ -114,7 +154,10 @@ def check_floor(argv: list[str], base: Optional[dict], now: Optional[dict], exit
     had = f"base had {total} tests ({bp} passed, {bf} failed)"
     if not now:
         return "failed", f"the runner printed no test summary; {had}: tests were skipped, xfailed or not run"
-    if now.get("failed", 0) != 0 or now.get("passed", 0) < total:
+    held = now.get("failed", 0) == 0 and now.get("passed", 0) >= total
+    if not held and now.get("failed", 0) == 0 and base.get("errors", 0):
+        held = now.get("passed", 0) >= total - base["errors"] and now.get("not_run", 0) <= base.get("not_run", 0)
+    if not held:
         return "failed", (f"the runner reported {now.get('passed', 0)} passed, {now.get('failed', 0)} failed; {had}: tests were skipped, xfailed or not run")
     return "ok", ""
 
@@ -139,7 +182,7 @@ def run_one(sandbox: Any, a: dict, worktree: Path) -> AcceptanceResult:
     r = sandbox.run(a["argv"], cwd=cwd, env_extra=a.get("env") or {}, timeout_s=float(a.get("timeout_s", 300)))
     clean, n_red = policy.redact_text(r.output)
     digest = "sha256:" + hashlib.sha256(clean.encode()).hexdigest()
-    return AcceptanceResult(a["id"], r.rc, r.timed_out, r.seconds, clean[-6000:], digest, parse_counts(clean), n_red)
+    return AcceptanceResult(a["id"], r.rc, r.timed_out, r.seconds, clean[-6000:], digest, final_summary(clean, a.get("argv")), n_red)
 
 
 def run_all(sandbox: Any, acceptance: list[dict], worktree: Path) -> list[AcceptanceResult]:
