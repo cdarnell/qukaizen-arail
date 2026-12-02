@@ -4,11 +4,13 @@ The egress guard does not see subprocesses, and an argv allowlist is not enough,
 edits source and the acceptance command runs it. So prepare, ``run_check``, acceptance and the
 verifier all run under a generated profile:
 
-* no network at all (``deny network*``), which includes the local Ollama socket;
+* no network at all (``deny network*``), which includes the local Ollama socket, and no mach lookup of the keychain,
+  LaunchServices, Apple Events, pasteboard or URL-session services (``MACH_DENY``; other mach services stay open);
 * writes only inside the task worktree (minus ``.git``) and a per-task temp dir;
 * no reads of file contents in the workspace folder except the worktree and the allowlisted repos (a
   ``stat`` still works, because pytest and git stat every entry of a directory), nor of
-  ``~/.ssh``, ``~/.aws``, ``~/.config/gh``, ``~/Library/Keychains``, ``~/.gnupg``, ``~/.claude``;
+  the credential files and directories under ``$HOME`` named in ``HOME_DENY`` (``.ssh``, ``.aws``, ``.config``,
+  ``Library/Keychains``, ``.gnupg``, ``.claude``, ``.npmrc``, ...: a deny list, the rest of ``$HOME`` is readable);
   secret-shaped files (``.env*``, ``secrets.env``, ``*.pem``, ``*.key``, ``id_*``, ``portal*.token``)
   and ``lab/data`` are denied inside the allowed trees (``.env.example`` and its sibling templates are
   readable: they are committed, and tests read them); ``qukaizen-pipeline`` is denied last, twice: under the
@@ -39,23 +41,44 @@ from arail.dev.policy import PIPELINE_NAME
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 OUTPUT_CAP_BYTES = 1_000_000
 
-HOME_DENY = (".ssh", ".aws", ".config/gh", "Library/Keychains", ".gnupg", ".claude", ".netrc")
+# A deny list over $HOME, not an allowlist: everything under $HOME that is not named here is readable (review S2; the
+# allowlist form is BACKLOG SF11, trigger "before S3"). ``.config`` is denied whole: it holds gh, gcloud and most CLIs' tokens.
+HOME_DENY = (".ssh", ".aws", ".config", "Library/Keychains", ".gnupg", ".claude", ".claude.json", ".netrc", ".git-credentials",
+             ".npmrc", ".pypirc", ".docker", ".kube", ".azure", ".oci", ".terraform.d", ".zsh_history", ".bash_history")
 SECRET_REGEXES = ("(.*/)?[.]env[^/]*$", "(.*/)?secrets[.]env$", "(.*/)?[^/]*[.]pem$", "(.*/)?[^/]*[.]key$",
                   "(.*/)?id_[^/]*$", "(.*/)?portal[^/]*[.]token$")
 TOOLCHAIN_DIRS = (".venv", "node_modules")
 TEMPLATE_ENV = "(.*/)?[.]env[.](example|sample|template|dist)$"      # committed templates, not secrets
 
+# Secret-shaped names that stay unreadable even inside a toolchain directory. ``*.pem``, ``*.key`` and ``id_*`` do not:
+# certifi's cacert.pem and Python modules named ``id_*`` live there and tests read them.
+TOOLCHAIN_SECRET_REGEXES = ("(.*/)?[.]env[^/]*$", "(.*/)?secrets[.]env$", "(.*/)?portal[^/]*[.]token$")
+
+# Mach services that ``(allow default)`` leaves open and that reach outside the sandbox: the keychain daemon, LaunchServices
+# (``open`` starts a browser outside the sandbox, which has a network), Apple Events (``osascript`` can drive Terminal or
+# Finder), the pasteboard and the system URL-session daemon. Chosen by lookup, and proven by the tests to leave pytest, node,
+# git, ``getpwuid`` and the sandbox self-test working. Every other mach service stays reachable: see docs/dev-agent.md.
+MACH_DENY = ('(global-name "com.apple.SecurityServer") (global-name "com.apple.security.agent") '
+             '(global-name-prefix "com.apple.securityd") (global-name "com.apple.ctkd.token-client") '
+             '(global-name-prefix "com.apple.coreservices.") (global-name-prefix "com.apple.lsd.") '
+             '(global-name "com.apple.CoreServices.coreservicesd") (global-name "com.apple.pasteboard.1") '
+             '(global-name-prefix "com.apple.nsurlsessiond") (global-name "com.apple.networkserviceproxy.fetch-token")')
+
+NO_PATH = '(literal "/nonexistent-arail-dev-placeholder")'      # an empty rule list is not valid SBPL; this matches nothing
+
 TEMPLATE = """(version 1)
 (allow default)
 (deny network*)
+(deny mach-lookup {MACH_DENY})
 (deny file-write*)
 (allow file-write* (subpath "{WORKTREE}") (subpath "{TMP}") (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd") (regex #"^/dev/ttys[0-9]+$"))
 (deny file-write* (subpath "{WORKTREE}/.git"))
 (deny file-read-data (subpath "{WORKSPACE}"))
 (allow file-read-data (subpath "{WORKTREE}") {ALLOWED_READS})
 (deny file-read-data {SECRET_RULES})
-(allow file-read-data {TEMPLATE_RULES})
 (allow file-read-data {TOOLCHAIN_RULES})
+(deny file-read-data {TOOLCHAIN_SECRET_RULES})
+(allow file-read-data {TEMPLATE_RULES})
 (deny file-read-data {LAB_DATA_RULES})
 (deny file-read-data {HOME_RULES})
 (deny file-read-data (subpath "{WORKSPACE}/{PIPELINE}"))
@@ -83,7 +106,8 @@ def _re_path(p: object) -> str:
 
 def template_digest() -> str:
     """Digest of the rules with the machine's paths left as placeholders (pinned in the task record)."""
-    blob = "\n".join([TEMPLATE, *HOME_DENY, *SECRET_REGEXES, *TOOLCHAIN_DIRS, PIPELINE_NAME])
+    blob = "\n".join([TEMPLATE, MACH_DENY, *HOME_DENY, *SECRET_REGEXES, *TOOLCHAIN_SECRET_REGEXES, *TOOLCHAIN_DIRS, TEMPLATE_ENV,
+                      PIPELINE_NAME])
     return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()
 
 
@@ -98,12 +122,14 @@ def render_profile(*, worktree: Path, tmp: Path, workspace: Path, allowed_repos:
     secret = " ".join(f'(regex #"^{_re_path(t)}/{r}")' for t in trees for r in SECRET_REGEXES)
     templates = " ".join(f'(regex #"^{_re_path(t)}/{TEMPLATE_ENV}")' for t in trees)
     toolchain = " ".join(sub(t / d) for t in repos for d in TOOLCHAIN_DIRS)
+    tc_secret = " ".join(f'(regex #"^{_re_path(t / d)}/{r}")' for t in repos for d in TOOLCHAIN_DIRS for r in TOOLCHAIN_SECRET_REGEXES)
     lab = " ".join(sub(t / "lab" / "data") for t in trees)
     homes = " ".join(sub(home / h) for h in HOME_DENY)
     return TEMPLATE.format(
         WORKTREE=_q(wt), TMP=_q(tmpd), WORKSPACE=_q(ws), PIPELINE=PIPELINE_NAME,
         ALLOWED_READS=" ".join(sub(r) for r in repos),
-        SECRET_RULES=secret, TEMPLATE_RULES=templates, TOOLCHAIN_RULES=toolchain or '(literal "/")', LAB_DATA_RULES=lab, HOME_RULES=homes)
+        SECRET_RULES=secret, TEMPLATE_RULES=templates, TOOLCHAIN_RULES=toolchain or NO_PATH,
+        TOOLCHAIN_SECRET_RULES=tc_secret or NO_PATH, LAB_DATA_RULES=lab, HOME_RULES=homes, MACH_DENY=MACH_DENY)
 
 
 @dataclass

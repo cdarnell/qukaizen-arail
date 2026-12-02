@@ -320,3 +320,84 @@ def test_task_sandbox_saves_the_rendered_profile(tmp_path):
         assert sb.profile_path.read_text() == sb.profile_text and "(deny network*)" in sb.profile_text
     finally:
         sb.close()
+
+
+# ---- review round 1: S2 (home), S3 (mach IPC), and the template nits -------------------------------------------
+
+HOME_SECRETS = [".git-credentials", ".npmrc", ".pypirc", ".docker/config.json", ".kube/config", ".claude.json",
+                ".config/anything/token.json", ".netrc", ".zsh_history", ".bash_history", ".gnupg/key", ".aws/credentials"]
+
+
+@needs_sandbox
+@pytest.mark.parametrize("rel", HOME_SECRETS)
+def test_home_credential_files_are_unreadable(box, rel):                    # S2
+    f = box.home / rel
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("home-secret\n")
+    r = box.run(["/bin/cat", str(f)])
+    assert r.rc != 0 and "Operation not permitted" in r.output and "home-secret" not in r.output
+
+
+_LOOKUP = ("import ctypes, sys\nl = ctypes.CDLL('/usr/lib/libSystem.B.dylib')\nbp = ctypes.c_uint.in_dll(l, 'bootstrap_port')\n"
+           "for n in sys.argv[1:]:\n    p = ctypes.c_uint(0)\n    print(n, 'reachable' if l.bootstrap_look_up(bp, n.encode(), ctypes.byref(p)) == 0 else 'denied')\n")
+DENIED_MACH = ["com.apple.SecurityServer", "com.apple.coreservices.launchservicesd", "com.apple.coreservices.appleevents",
+               "com.apple.lsd.open", "com.apple.pasteboard.1", "com.apple.nsurlsessiond"]
+
+
+@needs_sandbox
+def test_keychain_launchservices_appleevents_and_pasteboard_are_unreachable_but_name_lookup_still_works(box):   # S3
+    outside = subprocess.run([sys.executable, "-I", "-c", _LOOKUP, *DENIED_MACH, "com.apple.system.opendirectoryd.libinfo"],
+                             capture_output=True, text=True, timeout=30).stdout
+    here = {ln.split()[0] for ln in outside.splitlines() if ln.endswith("reachable") and not ln.endswith("denied")}
+    if not here:
+        pytest.skip("none of the named mach services exist on this macOS")
+    inside = dict(ln.split() for ln in box.run([sys.executable, "-I", "-c", _LOOKUP, *DENIED_MACH, "com.apple.system.opendirectoryd.libinfo"]).output.splitlines()
+                  if len(ln.split()) == 2)
+    for name in DENIED_MACH:
+        if name in here:
+            assert inside[name] == "denied", name
+    assert inside.get("com.apple.system.opendirectoryd.libinfo") == "reachable"          # getpwuid and friends still work
+
+
+@needs_sandbox
+def test_security_tool_cannot_reach_the_keychain_service(box):                # S3: a non-existent item, never a real credential
+    r = box.run(["/usr/bin/security", "list-keychains"])
+    assert r.rc != 0 and "not valid" in r.output
+    r2 = box.run(["/usr/bin/security", "find-generic-password", "-s", "arail-dev-no-such-item-0000"])
+    assert r2.rc != 0 and "not valid" in r2.output
+
+
+@needs_sandbox
+def test_pytest_and_node_still_run_with_the_mach_services_denied(box):         # the condition on S3: what the bench needs
+    (box.wt / "test_ok.py").write_text("def test_ok():\n    assert 1 + 1 == 2\n")
+    r = box.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_ok.py"])
+    assert r.rc == 0 and "1 passed" in r.output, r.output[-300:]
+    import shutil
+    node = shutil.which("node")
+    if node:
+        (box.wt / "t.test.mjs").write_text("import test from 'node:test'; test('x', () => {});\n")
+        r = box.run([node, "--test", "t.test.mjs"])
+        assert r.rc == 0 and "pass 1" in r.output, r.output[-300:]
+
+
+@needs_sandbox
+def test_secret_shaped_env_files_inside_toolchain_dirs_are_unreadable_but_bundles_are_not(box):   # nit: ordering
+    for rel in (".venv/lib/.env", "node_modules/x/secrets.env"):
+        f = box.repo / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("toolchain-secret\n")
+        r = box.run(["/bin/cat", str(f)])
+        assert r.rc != 0 and "toolchain-secret" not in r.output, rel
+    bundle = box.repo / ".venv" / "lib" / "certifi" / "cacert.pem"
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+    bundle.write_text("CA bundle\n")
+    assert box.run(["/bin/cat", str(bundle)]).output.strip() == "CA bundle"
+    tmpl = box.repo / "node_modules" / "x" / ".env.example"
+    tmpl.write_text("KEY=changeme\n")
+    assert box.run(["/bin/cat", str(tmpl)]).output.strip() == "KEY=changeme"
+
+
+def test_template_digest_covers_the_template_env_rule(monkeypatch):
+    before = sandbox.template_digest()
+    monkeypatch.setattr(sandbox, "TEMPLATE_ENV", sandbox.TEMPLATE_ENV + "|(.*/)?[.]env$")
+    assert sandbox.template_digest() != before
