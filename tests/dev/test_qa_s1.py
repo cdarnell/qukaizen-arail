@@ -270,7 +270,6 @@ def test_qa_m2_an_interrupt_during_a_sandboxed_run_stops_the_child(tmp_path, mon
 # ======================================================================================================================
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA-M3: an unreadable acceptance interpreter is not caught before the model runs")
 def test_qa_m3_an_interpreter_the_sandbox_cannot_read_is_not_run(tmp_path):
     e = H.make_env(tmp_path)
     venv = e.ws / "other-checkout" / ".venv"
@@ -347,18 +346,19 @@ ALWAYS_EQ = ("class _Any(int):\n    def __eq__(self, other):\n        return Tru
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA-L1: an injected padding test plus a skipped real test holds the count floor (residual class SF16)")
 def test_qa_l1_an_injected_test_cannot_replace_a_skipped_one(tmp_path):
     e = H.make_env(tmp_path)
     j, out = run(e, FakeProvider(_run_check_script(("edit_file", {"path": "src/calc.py", "old": H.ONE_FUNC, "new": INJECT}))))
     assert out.verdict != loop.PASS, (out.reason, out.verifier and out.verifier.get("tests"))
 
 
-def test_qa_l1_the_rule_that_would_close_it_is_already_parsed():
-    """``not_run`` is in the counts dict today; comparing it with base's on every run, not only after base errors, closes QA-L1."""
+def test_qa_l1_the_rule_that_closes_it_holds_on_every_run():
+    """``not_run`` is compared with base's on every run, not only after base errors: a skip base did not have is not a pass."""
     now = accept.final_summary("1 passed, 1 skipped in 0.01s", ["python", "-m", "pytest", "t.py"])
     assert now == {"passed": 1, "failed": 0, "not_run": 1}
-    assert accept.check_floor(["python", "-m", "pytest", "t.py"], {"passed": 0, "failed": 1}, now, 0)[0] == "ok"
+    status, why = accept.check_floor(["python", "-m", "pytest", "t.py"], {"passed": 0, "failed": 1}, now, 0)
+    assert status == "failed" and "skipped" in why
+    assert accept.check_floor(["python", "-m", "pytest", "t.py"], {"passed": 0, "failed": 1, "not_run": 1}, now, 0)[0] == "ok"
 
 
 @needs_sandbox

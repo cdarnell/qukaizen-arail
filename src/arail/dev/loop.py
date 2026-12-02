@@ -449,6 +449,9 @@ class Loop:
         self.say("baseline: " + ", ".join(f"{r.id} exit {r.exit_code}" for r in o.baseline))
         if all(r.exit_code == 0 for r in o.baseline):
             raise _End(ALREADY_PASSING, "every acceptance command already passes at the base commit; nothing to do")
+        problem = accept.toolchain_problem(j.sandbox, self.acc, j.wt.path)       # before any model turn (QA-M3)
+        if problem:
+            raise _End(NOT_RUN, problem)
         metric, before = accept.failing_metric(o.baseline)
         goal = (f"Task:\n{self.spec.goal}\n\nAcceptance checks (run_check takes the id): " +
                 ", ".join(f"{a['id']} = {' '.join(a['argv'])}" for a in self.acc) +

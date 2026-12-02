@@ -141,7 +141,7 @@ def check_floor(argv: list[str], base: Optional[dict], now: Optional[dict], exit
     Scope: a recognised test runner whose BASE run printed a summary. Rule: the rerun printed a summary with no failed test and at least as
     many passed tests as base had tests (passed plus failed). Skipped, xfailed and not-run tests are not passed, so they cannot hide a test.
     Review R5-A1: pytest counts a test that fails and errors in teardown twice (``1 failed, 1 error``). When base had errors, the floor is
-    ``passed >= base.passed + (base.failed - base.errors)`` and the rerun's skipped, xfailed, xpassed and deselected tests may not exceed base's."""
+    ``passed >= base.passed + (base.failed - base.errors)``. On every run (QA-L1) the rerun's skipped, xfailed, xpassed and deselected tests may not exceed base's."""
     if exit_code != 0:
         return f"n/a (exit {exit_code})", ""
     from arail.dev.spec import is_test_runner
@@ -156,7 +156,8 @@ def check_floor(argv: list[str], base: Optional[dict], now: Optional[dict], exit
         return "failed", f"the runner printed no test summary; {had}: tests were skipped, xfailed or not run"
     held = now.get("failed", 0) == 0 and now.get("passed", 0) >= total
     if not held and now.get("failed", 0) == 0 and base.get("errors", 0):
-        held = now.get("passed", 0) >= total - base["errors"] and now.get("not_run", 0) <= base.get("not_run", 0)
+        held = now.get("passed", 0) >= total - base["errors"]
+    held = held and now.get("not_run", 0) <= base.get("not_run", 0)             # QA-L1: skips the base did not have never offset a test
     if not held:
         return "failed", (f"the runner reported {now.get('passed', 0)} passed, {now.get('failed', 0)} failed; {had}: tests were skipped, xfailed or not run")
     return "ok", ""
@@ -187,6 +188,41 @@ def run_one(sandbox: Any, a: dict, worktree: Path) -> AcceptanceResult:
 
 def run_all(sandbox: Any, acceptance: list[dict], worktree: Path) -> list[AcceptanceResult]:
     return [run_one(sandbox, a, worktree) for a in acceptance]
+
+
+def toolchain_problem(sandbox: Any, acceptance: list[dict], worktree: Path) -> Optional[str]:
+    """QA-M3: can each acceptance command's interpreter start under the task's own profile? ``None`` when every one can, else a
+    sentence naming the interpreter and the sandbox's own error. A venv outside the worktree and the allowlisted repos is unreadable
+    from inside, so every run would fail for a reason no edit can change: that is NOT_RUN, not a task for the model."""
+    from arail.dev.spec import _python_invocation
+    seen: set = set()
+    for a in acceptance:
+        argv = list(a.get("argv") or [])
+        if not argv:
+            continue
+        head = os.path.basename(argv[0])
+        if re.fullmatch(r"python[0-9.]*", head):
+            inv = _python_invocation(argv)
+            mod = inv[1].split(".")[0] if inv and inv[0] == "module" else None
+            probe = [argv[0], "-c", f"import {mod}" if mod and mod.isidentifier() else "pass"]
+        elif head in ("node", "npx"):
+            probe = [argv[0], "--version"]
+        else:
+            continue
+        key = tuple(probe)
+        if key in seen:
+            continue
+        seen.add(key)
+        r = sandbox.run(probe, cwd=policy.resolve_in_worktree(worktree, a.get("cwd") or "."), env_extra=a.get("env") or {}, timeout_s=60)
+        if r.rc != 0:
+            from arail.dev.sandbox import resolve_argv
+            exe = resolve_argv([probe[0]], getattr(sandbox, "tools", {}) or {})[0]
+            tail = policy.redact_text(r.output.strip()[-300:])[0]
+            return (f"the acceptance command {' '.join(argv[:3])!r} cannot start inside the sandbox: {exe} {' '.join(probe[1:])} exited {r.rc}"
+                    f"{(' (' + tail + ')') if tail else ''}. The sandbox reads only the task worktree and the allowlisted repos (and a .venv or "
+                    "node_modules inside them), so an interpreter whose venv sits anywhere else cannot run. Put the toolchain inside an allowlisted "
+                    "repo, add the repo that holds it to lab/data/dev/repos.yaml, or point tools.python at an interpreter the sandbox can read")
+    return None
 
 
 def failing_metric(results: list[AcceptanceResult]) -> tuple[str, int]:
