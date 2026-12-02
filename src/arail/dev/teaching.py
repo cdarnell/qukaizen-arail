@@ -184,6 +184,15 @@ for _k, _m in (("run", "the run index (1 to 3)"), ("turns", "model calls in the 
                ("false_pass", "1 when the run was PASS and a protected file differs"), ("win_bar", "the S1 win bar, 3 of 7")):
     _t(f"bench.{_k}", _m, "see the loop caps (turns 40, iterations 6) and the legend of the ledger fields", "see ledger legend", "the run's record", f"bench {_k}")
 
+# ---- dev report, derived numbers (QA-L3): printed on the headline, not fields of the record
+_t("report.files_changed", "how many paths differ between the base commit and the task branch's head (the length of the record's diff file list)",
+   "no bar: a one-line fix usually changes 1 to 3 files", "many files for a small issue, or any binary or compiled file: read the diff before trusting the PASS "
+   "(a compiled or binary file in the change is a FAIL by itself)", "the branch diff: `git diff <base> <head> --stat`", "files changed")
+_t("report.cost_usd", "paid API spend recorded for the task, in USD, with the basis that produced it",
+   "0.000000 with basis local: S1 refuses every paid backend in code, so any other value means a slot or a record was not what S1 allows",
+   "above 0 or a basis other than local: stop and read the slot file and the record's slots_used", "config/dev-slots.yaml, lab/data/dev/slots.yaml", "cost (USD)")
+
+
 class Nums:
     """Every number a surface prints goes through here, so its key is recorded."""
 

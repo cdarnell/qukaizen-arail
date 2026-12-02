@@ -114,7 +114,13 @@ def current_branch(path: Path) -> str:
 
 
 def is_clean(path: Path) -> bool:
-    return git(path, "status", "--porcelain", "--untracked-files=normal").stdout.strip() == ""
+    """True only for the root of a git work tree with no change. A missing directory, a directory that is not a work tree, or one that
+    sits inside another repo is not clean: git's failure must not read as an empty status (QA-L4)."""
+    top = git(path, "rev-parse", "--show-toplevel")
+    if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(str(path)):
+        return False
+    st = git(path, "status", "--porcelain", "--untracked-files=normal")
+    return st.returncode == 0 and st.stdout.strip() == ""
 
 
 @dataclass

@@ -388,7 +388,6 @@ def _report_lines(tmp_path):
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA-L3: 'files changed' and 'cost' are printed by dev report with no legend entry")
 def test_qa_l3_every_number_on_the_report_headline_has_a_legend_entry(tmp_path):
     lines = _report_lines(tmp_path)
     legend = "\n".join(lines[lines.index("What the numbers mean"):]).lower() if "What the numbers mean" in lines else ""
@@ -402,7 +401,6 @@ def test_qa_l3_the_report_still_says_local_cost_and_not_training_data(tmp_path):
     assert "cost 0.000000 USD (basis local)" in text and "train_eligible: false" in text
 
 
-@pytest.mark.xfail(strict=True, reason="QA-L4: is_clean() is True for a directory that is not a worktree at all")
 def test_qa_l4_a_missing_worktree_is_not_reported_clean(tmp_path):
     assert worktree.is_clean(tmp_path / "gone") is False
 
@@ -416,7 +414,6 @@ def _a_writable_tty():
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA-L5: sandboxed code may open another terminal's tty for writing")
 def test_qa_l5_sandboxed_code_cannot_open_a_terminal_for_writing(tmp_path):
     tty = _a_writable_tty()
     if tty is None:
@@ -430,7 +427,6 @@ def test_qa_l5_sandboxed_code_cannot_open_a_terminal_for_writing(tmp_path):
         sb.close()
 
 
-@pytest.mark.xfail(strict=True, reason="QA-L6: OP_SESSION_*, *_PASS, DATABASE_URL and NPM_CONFIG__AUTH survive scrub_env")
 def test_qa_l6_secret_shaped_variables_are_scrubbed():
     env = {"OP_SESSION_acct": "x", "SMTP_PASS": "x", "DATABASE_URL": "postgres://u:pw@h/db", "NPM_CONFIG__AUTH": "x", "PATH": "/bin"}
     assert set(policy.scrub_env(env)) == {"PATH", "GIT_TERMINAL_PROMPT"}

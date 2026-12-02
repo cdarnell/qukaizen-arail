@@ -13,7 +13,8 @@ def format_report(rec: dict, ledger_lines: list[dict]) -> list[str]:
     lines = [f"task {p['repo']['branch']}  verdict {p['verdict']}", f"why: {p['verdict_reason']}",
              f"receipt digest: {rec['receipt_digest']}",
              f"base {p['repo']['base_commit'][:12]}  head {(p['repo']['head_commit'] or '')[:12]}  "
-             f"files changed: {len(p['repo']['files'])}  cost {p['budget']['cost_usd']} USD (basis {p['budget']['cost_basis']})"]
+             f"files changed: {n('report.files_changed', len(p['repo']['files']))}  cost {n('report.cost_usd', p['budget']['cost_usd'])} USD "
+             f"(basis {p['budget']['cost_basis']})"]
     s = p["slots_used"][0]
     lines.append(f"model {s['model']} ({s['backend']}, digest {str(s['model_digest'])[:20]}), tool mode {s['tool_mode']}")
     lines.append(f"turns {n('environment.turns_total', env['turns_total'])} of {n('limits.turns', lim['turns'])}; "

@@ -96,3 +96,53 @@ def test_m4_execute_refuses_before_any_change_with_exit_5(tmp_path):
     entry = policy.RepoEntry(name="x", path=tmp_path / "ws" / "x1", product="x", remote="")
     with pytest.raises(runner.NotRun, match="pipeline_refused"):
         runner.execute(None, entry, None, workspace=tmp_path / "ws")
+
+
+# ---- QA-L4, L5, L6 ---------------------------------------------------------------------------------------------------------------
+
+def test_l4_is_clean_is_true_only_for_a_clean_work_tree_root(tmp_path):
+    from arail.dev import worktree
+    r = _repo(tmp_path / "r")
+    assert worktree.is_clean(r) is True
+    (r / "new.txt").write_text("x")
+    assert worktree.is_clean(r) is False
+    (r / "sub").mkdir()
+    assert worktree.is_clean(r / "sub") is False                 # inside a repo, not its root
+    (tmp_path / "plain").mkdir()
+    assert worktree.is_clean(tmp_path / "plain") is False
+    assert worktree.is_clean(tmp_path / "gone") is False
+
+
+def test_l5_the_profile_names_no_other_terminal():
+    text = sandbox.render_profile(worktree=__import__("pathlib").Path("/tmp/wt"), tmp=__import__("pathlib").Path("/tmp/t"),
+                                  workspace=__import__("pathlib").Path("/tmp"), allowed_repos=[])
+    assert "ttys" not in text and '(literal "/dev/tty")' in text
+
+
+@pytest.mark.parametrize("name", ["OP_SESSION_myacct", "OP_SERVICE_ACCOUNT_TOKEN", "DB_PASS", "DATABASE_URL", "REPORTING_DATABASE_URL", "NPM_CONFIG__AUTH",
+                                  "NPM_CONFIG_//registry.npmjs.org/:_authToken", "SENTRY_DSN", "REDIS_URL", "MONGO_URI", "AZURE_STORAGE_CONNECTION_STRING"])
+def test_l6_more_secret_shapes_are_scrubbed(name):
+    from arail.dev import policy
+    assert name not in policy.scrub_env({name: "x", "PATH": "/bin"})
+
+
+@pytest.mark.parametrize("name", ["PATH", "HOME", "LANG", "TZ", "PYTHONPATH", "PASSENGER", "COMPASS", "TERM_PROGRAM", "TMPDIR", "NODE_ENV",
+                                  "OPENER", "PIP_INDEX_URL"])
+def test_l6_ordinary_variables_survive(name):
+    from arail.dev import policy
+    assert name in policy.scrub_env({name: "x"})
+
+
+def test_info_a_workspace_narrower_than_the_default_is_warned_about(tmp_path, monkeypatch):
+    import os
+    from arail.dev import policy
+    home = tmp_path / "home"
+    (home / "ProJects" / "sub" / "repo").mkdir(parents=True)
+    (home / "ProJects" / "sub" / "repo" / ".git").mkdir()
+    (home / "ProJects" / "sub" / "other").mkdir()
+    (home / "ProJects" / "sub" / "other" / ".git").mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    narrow = home / "ProJects" / "sub"
+    w = policy.workspace_warning(narrow, [narrow / "repo"])
+    assert w and "narrower than the default" in w and "readable" in w
+    assert policy.workspace_warning(home / "ProJects", [narrow / "repo"]) is None or "narrower" not in policy.workspace_warning(home / "ProJects", [narrow / "repo"])

@@ -85,19 +85,23 @@ def workspace_for(repo_path: object, root: object = None) -> Path:
 
 
 def workspace_warning(root: object, repo_paths: list) -> Optional[str]:
-    """A line for ``dev status`` when the root hides nothing: it is a repo itself, or holds no git repo but the allowlisted ones."""
+    """A line for ``dev status`` when the root hides nothing: it is a repo itself, or holds no git repo but the allowlisted ones; or when it
+    is narrower than the default ``~/ProJects`` and so makes everything in the default root outside it readable (QA INFO I-1)."""
     ws = Path(os.path.realpath(root))
     repos = {Path(os.path.realpath(str(p))) for p in repo_paths}
+    default = Path(os.path.realpath(Path.home() / "ProJects"))
+    narrower = ("ARAIL_DEV_WORKSPACE is narrower than the default (" + str(default) + "): everything in that folder outside "
+                f"{ws} is readable by model-run code, not hidden (only qukaizen-pipeline stays denied by name)") if ws != default and default in ws.parents else None
     if ws in repos:
         return "the workspace root must be the folder that holds your repos (it is a repo itself, so no sibling is hidden)"
     try:
         for child in sorted(ws.iterdir())[:500]:
             if child.is_dir() and (child / ".git").exists() and Path(os.path.realpath(child)) not in repos:
-                return None
+                return narrower
     except OSError:
         pass
     return ("the workspace root holds no git repo besides the allowlisted ones, so hiding siblings protects nothing; "
-            "set ARAIL_DEV_WORKSPACE to the folder that holds your repos")
+            "set ARAIL_DEV_WORKSPACE to the folder that holds your repos") + (f"; {narrower}" if narrower else "")
 
 
 # ---- globs -----------------------------------------------------------------
@@ -181,7 +185,9 @@ def redact_text(text: str) -> tuple[str, int]:
 # ---- environment -------------------------------------------------------------
 
 _SCRUB = re.compile(r"(?i)(^(ANTHROPIC|GH|GITHUB|AWS|OPENAI|HF|HUGGING|GOOGLE|AZURE|NVIDIA|OPENROUTER|XAI)_"
-                    r"|_KEY$|_TOKEN$|_SECRET$|PASSWORD|PASSPHRASE|CREDENTIAL|^SSH_AUTH_SOCK$|^ARAIL_(PASSWORD|DEV_)|_API$)")
+                    r"|_KEY$|_TOKEN$|_SECRET$|PASSWORD|PASSPHRASE|CREDENTIAL|^SSH_AUTH_SOCK$|^ARAIL_(PASSWORD|DEV_)|_API$"
+                    r"|^OP_|_PASS$|^PASS$|_AUTH(_|TOKEN|$)|_DSN$|^DATABASE_URL$|_DATABASE_URL$|^(MONGO|REDIS|POSTGRES|PG|MYSQL|AMQP)[A-Z_]*_(URL|URI)$"
+                    r"|_CONNECTION_STRING$)")                       # QA-L6: 1Password session, *_PASS, connection strings, npm _auth
 
 
 def scrub_env(env: dict[str, str]) -> dict[str, str]:
