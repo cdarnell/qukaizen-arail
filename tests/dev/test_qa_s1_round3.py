@@ -153,8 +153,6 @@ def test_r3_m6_the_sweep_does_not_touch_a_concurrent_task_running_beside_it(tmp_
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA3-L3: the sweep greps `ps -E` command lines, so a process that merely has "
-                   "ARAIL_DEV_RUN_TOKEN=<token> in its argv (not its environment) is SIGKILLed; the docs say 'in its environment'")
 def test_r3_m6_a_process_with_the_token_only_in_its_argv_is_not_killed_by_the_sweep(tmp_path):
     e, sb = _box(tmp_path)
     v = subprocess.Popen([PY, "-c", "import time; time.sleep(30)", f"{sandbox.RUN_TOKEN_ENV}={sb.token}"],
@@ -186,9 +184,6 @@ if os.fork() == 0:
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA3-L1: a detached process that forks a new pid every 10 ms (environment and token intact) is "
-                   "never listed by `ps -E`, survives the sweep with survivors == 0, and writes into the worktree after the run; "
-                   "docs/dev-agent.md names only the empty-environment case (SF24)")
 def test_r3_m6_a_pid_hopping_grandchild_with_its_token_intact_does_not_outlive_the_run(tmp_path):
     e, sb = _box(tmp_path)
     late = e.repo / "late-hop.txt"

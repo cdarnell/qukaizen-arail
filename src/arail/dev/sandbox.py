@@ -164,41 +164,95 @@ RUN_TOKEN_ENV = "ARAIL_DEV_RUN_TOKEN"
 SWEEP_DEADLINE_S = 3.0
 
 
-def _tagged_pids(token: str) -> list[int]:
-    """Pids (other than ours) whose environment carries ``ARAIL_DEV_RUN_TOKEN=<token>``, from ``ps -E``. A process that left the
-    process group (``setsid``) or was re-parented to launchd still has the environment it started with."""
+SWEEP_QUIET_SCANS = 3                   # consecutive empty scans that end a sweep (QA3-L1)
+
+
+def _ps(args: list[str]) -> str:
     try:
-        r = subprocess.run(["/bin/ps", "-E", "-ww", "-A", "-o", "pid=,command="], capture_output=True, text=True, timeout=20,
-                           stdin=subprocess.DEVNULL, errors="replace")
+        r = subprocess.run(["/bin/ps", *args], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL, errors="replace")
     except (OSError, subprocess.SubprocessError):
-        return []
-    needle = re.compile(r"(?:^|\s)" + re.escape(f"{RUN_TOKEN_ENV}={token}") + r"(?:\s|$)")
-    pids = []
-    for ln in r.stdout.splitlines():
-        head, _, rest = ln.strip().partition(" ")
-        if head.isdigit() and int(head) != os.getpid() and needle.search(rest):
-            pids.append(int(head))
-    return pids
+        return ""
+    return r.stdout
 
 
-def sweep(token: str, deadline_s: float = SWEEP_DEADLINE_S) -> int:
-    """SIGKILL every process that carries ``token``, again and again (a killed process may have forked first) until none is left or
-    ``deadline_s`` passes. Returns how many were still alive at the end. Runs outside the sandbox, where the signal rule does not apply.
+_UNREADABLE = re.compile(r"^\([^()\s]+\)$")
 
-    Not covered: a process that scrubs its own environment (``execve`` with ``env={}``) and detaches carries no token."""
+
+def _tagged(token: str, since_pid: Optional[int] = None) -> dict[int, int]:
+    """``{pid: process group}`` of every process (other than ours) the sweep must kill.
+
+    1. A process whose *environment* carries ``ARAIL_DEV_RUN_TOKEN=<token>``. ``ps -E`` prints argv and then the environment on one line,
+       and the two cannot be told apart by position. So a process counts only if the exact word occurs more often in its ``-E`` line than
+       in its plain ``ps`` command line: one copy more means one copy in the environment, and a process that merely has the word in its
+       argv (QA3-L3) is never touched. A process that has the word in both is still found.
+    2. When ``since_pid`` is given (the pid of the run's sandboxed child): an orphan (ppid 1) of ours, in a process group born after
+       that child, whose command line ``ps`` cannot read (it prints ``(Python)``). A process that forks without exec every few
+       milliseconds is such a process; ``ps`` lists it with no environment, so no token can be seen (QA3-L1). This rule kills on
+       circumstance, not on the token, and is the one place the sweep does so."""
+    needle = re.compile(r"(?:^|\s)" + re.escape(f"{RUN_TOKEN_ENV}={token}") + r"(?=\s|$)")
+    cand: dict[int, tuple[int, int]] = {}
+    hits: dict[int, int] = {}
+    me, mypg, uid = os.getpid(), os.getpgrp(), os.getuid()
+    for ln in _ps(["-E", "-ww", "-A", "-o", "pid=,ppid=,pgid=,uid=,command="]).splitlines():
+        parts = ln.strip().split(None, 4)
+        if len(parts) < 4 or not all(x.isdigit() for x in parts[:4]) or int(parts[0]) == me:
+            continue
+        pid, ppid, pgid, puid = (int(x) for x in parts[:4])
+        cmd = parts[4] if len(parts) == 5 else ""
+        n = len(needle.findall(cmd))
+        if n:
+            cand[pid] = (pgid, n)
+        elif (since_pid and ppid == 1 and puid == uid and pgid > since_pid and pgid != mypg and _UNREADABLE.match(cmd)):
+            hits[pid] = pgid
+    if cand:
+        argv_copies: dict[int, int] = {}
+        for ln in _ps(["-ww", "-A", "-o", "pid=,command="]).splitlines():
+            head, _, rest = ln.strip().partition(" ")
+            if head.isdigit() and int(head) in cand:
+                argv_copies[int(head)] = len(needle.findall(rest))
+        hits.update({pid: pg for pid, (pg, n) in cand.items() if pid in argv_copies and n > argv_copies[pid]})
+    return hits
+
+
+def _tagged_pids(token: str) -> list[int]:
+    return sorted(_tagged(token))
+
+
+def _kill_hit(pid: int, pgid: int) -> None:
+    """SIGKILL a process and, when it leads or shares a group of its own, that group: a process that re-forks every few milliseconds is
+    missed by any snapshot of pids, but its descendants keep the group of the first one (QA3-L1)."""
+    for fn, target in ((os.killpg, pgid), (os.kill, pid)):
+        if fn is os.killpg and not (pgid > 1 and pgid != os.getpgrp()):
+            continue
+        try:
+            fn(target, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def sweep(token: str, deadline_s: float = SWEEP_DEADLINE_S, since_pid: Optional[int] = None) -> int:
+    """SIGKILL every process that carries ``token`` in its environment, with its process group, scanning again and again until
+    ``SWEEP_QUIET_SCANS`` scans in a row find none or ``deadline_s`` passes. Returns 0 only when the sweep ended quiet; otherwise the
+    number of processes the last scan that found any listed (not confirmed gone). Runs outside the sandbox, where the signal rule does not apply.
+
+    Not covered: a process that scrubs its own environment (``execve`` with ``env={}``) and detaches carries no token; a process that
+    forks faster than ``ps`` can list it may be killed only by luck of timing. The caller's bound is that a late write is found later
+    (``worktree.is_clean``), not that none happens."""
     end = time.monotonic() + deadline_s
+    quiet, last = 0, 0
     while True:
-        pids = _tagged_pids(token)
-        if not pids:
-            return 0
-        for pid in pids:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+        hits = _tagged(token, since_pid)
+        if hits:
+            quiet, last = 0, len(hits)
+            for pid, pg in hits.items():
+                _kill_hit(pid, pg)
+        else:
+            quiet += 1
+            if quiet >= SWEEP_QUIET_SCANS:
+                return 0
         if time.monotonic() >= end:
-            return len(_tagged_pids(token))
-        time.sleep(0.05)
+            return last                      # the deadline came before a quiet streak: the last hits are not confirmed gone
+        time.sleep(0.02)
 
 
 def _kill_group(proc: "subprocess.Popen") -> None:
@@ -239,11 +293,11 @@ def run_sandboxed(argv: list[str], *, cwd: Path, profile_text: str, env: dict[st
         except BaseException:                      # KeyboardInterrupt, SystemExit: the child must not outlive the record (QA-M2)
             _kill_group(proc)
             if token:
-                sweep(token)
+                sweep(token, since_pid=proc.pid)
             out_path.unlink(missing_ok=True)
             raise
         if token:                                  # QA2-M6: a grandchild that left the group (setsid) must not outlive the run either
-            survivors = sweep(token)
+            survivors = sweep(token, since_pid=proc.pid)
     data = out_path.read_bytes()
     out_path.unlink(missing_ok=True)
     truncated = len(data) > OUTPUT_CAP_BYTES
