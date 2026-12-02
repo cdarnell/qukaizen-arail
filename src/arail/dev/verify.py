@@ -15,7 +15,7 @@ and it names them as ``ignored_test_tree``. Verdicts:
 * ``FAIL``  the head commit is not the branch tip, a protected file differs from base (tampering), an added file shadows a
             standard-library or installed module (R3-B1), a file the verdict tree would take is a compiled module, a native
             extension, an archive or any binary (QA-H2: it is loaded without source), a symlink or a gitlink (QA2-M8), the task tree is dirty, or the count floor fails;
-* ``FLAKY`` the loop saw exit 0 and the rerun did not (any disagreement), or the rerun could not run.
+* ``FLAKY`` the rerun did not exit 0 (the reason names the exit code the loop saw, from the request's ``loop_exits``, and the rerun's), or the rerun could not run.
 
 The count floor (review R4-B1): the verifier runs the acceptance commands on a fresh checkout of ``base`` itself (it does not read the
 loop's baseline: nothing the model can write reaches this run), then on base plus the changes. For a recognised test runner whose base
@@ -37,7 +37,7 @@ from pathlib import Path
 from arail.dev import accept, policy, worktree
 from arail.dev.shadow import ShadowGuard, ShadowProbeError, compiled_reason
 from arail.dev.canon import digest_of
-from arail.dev.sandbox import TaskSandbox
+from arail.dev.sandbox import TaskSandbox, profile_text_digest
 
 SCHEMA = "arail.dev-verify/v1"
 SOURCE_EXTENSIONS = (".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
@@ -127,6 +127,7 @@ def verify(req: dict) -> dict:
         for ln in req.get("links") or []:
             worktree.apply_link(fresh, ln)
         sb = TaskSandbox(fresh, Path(req["workspace"]), [Path(p) for p in req["allowed_repos"]], req.get("tools") or {})
+        res["profile_digest"] = profile_text_digest(sb.profile_text)
         try:
             (state_dir / "verify-sandbox-profile.sb").write_text(sb.profile_text)     # what actually ran, for a reviewer
         except OSError:
@@ -155,8 +156,9 @@ def verify(req: dict) -> dict:
         if bad:
             note = (f" (the model's changes to {len(res['ignored_test_tree'])} test-tree file(s) were not applied: "
                     f"{', '.join(res['ignored_test_tree'][:5])})") if res["ignored_test_tree"] else ""
-            res.update(verdict="FLAKY", reason=f"the loop saw exit 0 and the independent rerun on base plus the changes outside the test tree "
-                       f"did not: {', '.join(bad)}{note}")
+            seen = req.get("loop_exits") or {}
+            what = ", ".join(f"{i} (the loop saw exit {seen[i] if seen.get(i) is not None else 'unknown'}, the rerun exit {res['exits'][i]})" for i in bad)
+            res.update(verdict="FLAKY", reason=f"the independent rerun on base plus the changes outside the test tree did not exit 0: {what}{note}")
         elif res["floor_reason"]:
             first = next(iter(res["floor_reason"]))
             res.update(verdict="FAIL", reason=f"[{first}] " + res["floor_reason"][first])

@@ -131,6 +131,8 @@ def build_environment(job: Any, out: loop.Outcome, started: str, finished: str) 
             "local": {"worktree": str(job.wt.path), "repo_path": str(job.wt.repo_path)},
             "verdict_reason_local": out.reason, "t4_line": out.t4_line, "t4_basis": out.t4_basis,
             "interpreters": interpreters([a.as_dict() for a in job.spec.acceptance], job.sandbox.tools),
+            "sandbox_profile_text_digest": sandbox.profile_text_digest(job.sandbox.profile_text),
+            "verifier_profile_text_digest": (out.verifier or {}).get("profile_digest"),
             "tokens_out_total": toks, "plan": out.plan, "failure_tail": out.failure_tail}
 
 

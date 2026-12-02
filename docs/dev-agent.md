@@ -168,7 +168,9 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
   nothing. The bench reports the weakest floor over all of a task's commands. The PASS line and the
   record also list every changed file outside the source extensions (`.py .pyi .ts .tsx .js .jsx .mjs .cjs`) as "tests may read
   these: check them". Only pytest and `node --test` have been run through the loop; the vitest, jest and mocha summaries are parsed from fixture text and have not been run. Residual, filed as SF16 and SF17: code under test can print a summary and exit, rewrite the runner's
-  report, or special-case the inputs; no exit-code or count check closes that.
+  report, or special-case the inputs; no exit-code or count check closes that. One case of it, named so you can look for it (QA2-L8,
+  BACKLOG SF26): a change can **trade** a skip, un-skipping a test that was skipped at base (by adding the module its `importorskip`
+  wants) and skipping the real one, so the counts hold. Strict xfail `test_r2_l8_trading_a_skip_for_the_real_test_is_not_a_pass` pins it.
 
 Verdicts: `PASS`, `FLAKY`, `FAIL`, `ALREADY_PASSING` (the commands pass at base; nothing to do), `ESCALATION_NEEDED`
 (a trigger fired; in S1 there is nowhere to escalate to), `STOPPED_CAP`, `REFUSED`, `REFUSED_HALTED` (hold-all-agents is

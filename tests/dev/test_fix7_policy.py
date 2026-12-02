@@ -109,3 +109,67 @@ def test_l10_a_url_value_with_a_password_is_scrubbed_whatever_the_name(value):
 def test_l10_the_round_two_set_is_gone():
     env = {k: "x" for k in ("BW_SESSION", "MYSQL_PWD", "SECRET", "CI_JOB_JWT", "STRIPE_SK")}
     assert policy.scrub_env({**env, "PATH": "/bin"}).keys() == {"PATH", "GIT_TERMINAL_PROMPT"}
+
+
+# ---- QA2-L11: dev verify names the exit code the loop actually saw; INFO: the rendered profile's digest is kept ----
+
+from arail.dev import cli, loop, runner, sandbox, worktree
+from arail.dev.provider import FakeProvider, turn
+from tests.dev.test_cli import fix_add_script
+from tests.dev.test_verify import fixed_branch, request, run_verifier
+
+needs_sandbox = pytest.mark.skipif(not sandbox.available(), reason="needs sandbox-exec")
+
+
+@needs_sandbox
+def test_l11_the_verifier_says_which_exit_the_loop_saw_and_which_the_rerun_gave(tmp_path):
+    e = H.make_env(tmp_path)
+    wt = worktree.create(e.entry, "t-l11", "qukaizen/arail-l11", e.base, workdir_root=e.ws / "wt-root")
+    (wt.path / "src" / "calc.py").write_text("def add(a, b):\n    return a * b\n")
+    assert worktree.commit_changes(wt, "wrong fix").sha
+    rc, v = run_verifier(tmp_path, request(e, wt, loop_exits={"unit": 2}))
+    assert v["verdict"] == "FLAKY"
+    assert "the loop saw exit 2" in v["reason"] and "the rerun exit 1" in v["reason"] and "loop saw exit 0" not in v["reason"], v["reason"]
+    rc, v = run_verifier(tmp_path, request(e, wt))
+    assert "the loop saw exit unknown" in v["reason"], v["reason"]
+
+
+@needs_sandbox
+def test_l11_dev_verify_on_a_task_that_did_not_pass_reports_the_loops_exit_code(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path / "devdata"))
+    e = H.make_env(tmp_path)
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(e.ws))
+    from arail.dev.spec import load_spec
+    monkeypatch.setattr("arail.dev.policy.load_allowlist", lambda *a, **k: e.allow)
+    monkeypatch.setattr("arail.dev.ledger.ledger_path", lambda: e.ledger)
+    monkeypatch.setattr(worktree, "default_workdir", lambda repo: e.ws / "wt-root")
+    spec = load_spec(H.spec_raw(), e.allow, now_slug="t")
+    probe = {"tool_mode": "native", "probe_digest": "sha256:x", "usable": True}
+    script = [turn("plan"), turn(calls=[("edit_file", {"path": "src/calc.py", "old": "return a - b", "new": "return a * b"})]),
+              turn(calls=[("run_check", {"id": "unit"})])] + [turn(calls=[("run_check", {"id": "unit"})])] * 6
+    res = runner.execute(spec, e.entry, runner.Ready(provider=FakeProvider(script), slot=e.slot, probe=probe),
+                         workdir_root=e.ws / "wt-root", workspace=e.ws, allowed_repos=[e.repo], ledger_path=e.ledger)
+    assert res.exit_code != 0 and res.outcome.verdict != loop.PASS
+    seen = {a["id"]: a["loop_exit"] for a in res.record["pinned"]["acceptance"]}
+    assert seen["unit"] not in (None, 0)
+    capsys.readouterr()
+    assert cli.main(["verify", spec.id]) == 1
+    out = capsys.readouterr().out
+    assert f"the loop saw exit {seen['unit']}" in out and "loop saw exit 0" not in out, out
+
+
+@needs_sandbox
+def test_info_the_record_keeps_the_digest_of_the_rendered_profile_that_ran_and_the_verifiers(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path / "devdata"))
+    e = H.make_env(tmp_path)
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(e.ws))
+    from arail.dev.spec import load_spec
+    spec = load_spec(H.spec_raw(), e.allow, now_slug="t")
+    ready = runner.Ready(provider=FakeProvider(fix_add_script()), slot=e.slot, probe={"tool_mode": "native", "probe_digest": "sha256:x", "usable": True})
+    res = runner.execute(spec, e.entry, ready, workdir_root=e.ws / "wt-root", workspace=e.ws, allowed_repos=[e.repo], ledger_path=e.ledger)
+    assert res.exit_code == 0, res.reason
+    d = tmp_path / "devdata" / "tasks" / spec.id
+    env = res.record["environment"]
+    assert env["sandbox_profile_text_digest"] == sandbox.profile_text_digest((d / "sandbox-profile.sb").read_text())
+    assert env["verifier_profile_text_digest"] == sandbox.profile_text_digest((d / "verify-sandbox-profile.sb").read_text())
+    assert res.record["pinned"]["sandbox_profile_digest"] == sandbox.template_digest()          # the template digest is unchanged, so the schema is too

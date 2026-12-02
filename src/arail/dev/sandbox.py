@@ -124,6 +124,11 @@ def template_digest() -> str:
     return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()
 
 
+def profile_text_digest(text: str) -> str:
+    """Digest of the rendered profile text that actually ran (machine paths included), kept in the record's ``environment``."""
+    return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
+
+
 def render_profile(*, worktree: Path, tmp: Path, workspace: Path, allowed_repos: list[Path],
                    home: Optional[Path] = None) -> str:
     rp = lambda p: Path(os.path.realpath(p))  # noqa: E731 - sandbox paths must be real paths

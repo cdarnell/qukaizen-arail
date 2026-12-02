@@ -525,7 +525,7 @@ class Loop:
         req = {"repo_path": str(j.wt.repo_path), "task_worktree": str(j.wt.path), "branch": j.wt.branch, "base": j.wt.base,
                "head": head, "state_dir": str(j.state_dir), "spec_digest": self.spec.digest(),
                "workspace": str(j.workspace), "allowed_repos": [str(p) for p in j.allowed_repos], "tools": j.sandbox.tools,
-               "links": j.wt.links}
+               "links": j.wt.links, "loop_exits": {r.id: r.exit_code for r in o.final}}
         self.say("verifying on a fresh worktree ...")
         j.sandbox.reset_tmp()                                    # QA2-M8: the verifier must not be able to read what the task left in its temp dir
         v = (j.verify_fn or default_verify)(req, j.state_dir)

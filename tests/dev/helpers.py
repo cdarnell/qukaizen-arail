@@ -61,12 +61,16 @@ def spec_raw(**kw):
     return raw
 
 
+OPEN_SANDBOXES: list = []          # every TaskSandbox ``make_job`` opened; tests/dev/conftest.py closes them after each test (no leaked temp dirs)
+
+
 def make_job(e: Env, provider, *, spec_kw=None, tool_mode="native", clock=None, verify_fn=None, links=None, ledger_path=None) -> Job:
     spec = load_spec(spec_raw(**(spec_kw or {})), e.allow, now_slug="t")
     branch = worktree.branch_name(e.entry, spec.slug)
     (e.state / "spec.json").write_text(json.dumps(spec.normalized(), sort_keys=True, indent=1))      # the verifier reads it
     wt = worktree.create(e.entry, spec.id, branch, spec.base, workdir_root=e.ws / "wt-root", links=links)
     sb = TaskSandbox(wt.path, e.ws, [e.repo], tools=e.entry.tools)
+    OPEN_SANDBOXES.append(sb)
     kw = {}
     if clock:
         kw["clock"] = clock

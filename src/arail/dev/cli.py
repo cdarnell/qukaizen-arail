@@ -249,7 +249,8 @@ def cmd_verify(args, allow) -> int:
     p = rec["pinned"]
     req = {"repo_path": str(entry.path), "task_worktree": rec["environment"]["local"]["worktree"], "branch": p["repo"]["branch"],
            "base": p["repo"]["base_commit"], "head": p["repo"]["head_commit"], "state_dir": str(d), "spec_digest": p["spec_digest"],
-           "workspace": str(ws), "allowed_repos": [str(entry.path)], "tools": entry.tools, "links": []}
+           "workspace": str(ws), "allowed_repos": [str(entry.path)], "tools": entry.tools, "links": [],
+           "loop_exits": {a["id"]: a.get("loop_exit") for a in (rec.get("pinned") or {}).get("acceptance") or []}}
     v = loop.default_verify(req, d)
     print(json.dumps({"verifier": v.get("verdict"), "reason": v.get("reason"), "exits": v.get("exits")}, indent=1))
     return runner.EXIT_PASS if v.get("verdict") == "PASS" else runner.EXIT_FAIL
