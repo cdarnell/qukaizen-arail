@@ -1,0 +1,209 @@
+"""What the dev agent may touch: path policy, repo allowlist, argv allowlist, env scrub, redaction.
+
+Everything here is code, not configuration: the deny globs and the refusal of
+``qukaizen-pipeline`` (the vault gate) are constants that no config file overrides.
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+PIPELINE_NAME = "qukaizen-pipeline"
+
+DENY_GLOBS: tuple[str, ...] = (
+    ".git", ".git/**", "**/.git", "**/.git/**",
+    "**/.env*", "**/secrets.env", "lab/data/**",
+    "**/*.pem", "**/*.key", "**/id_*", "**/portal*.token",
+)
+
+DEFAULT_PROTECTED: tuple[str, ...] = (
+    "**/conftest.py", "pytest.ini", "pyproject.toml", "package.json", "tsconfig*.json",
+    "vitest.config.*", ".github/**",
+)
+
+# Argv prefixes an acceptance command may start with, matched on the basename of argv[0].
+# `python` here means "an interpreter running a module with -m <name>", never `python -c`.
+DEFAULT_COMMANDS: tuple[tuple[str, ...], ...] = (
+    ("python", "-m", "pytest"), ("python", "-m", "py_compile"), ("python", "-m", "ruff", "check"),
+    ("node", "--test"), ("node", "--check"), ("node", "--experimental-strip-types"),
+    ("npx", "vitest", "run"), ("npx", "tsc", "--noEmit"),
+)
+ACCEPTANCE_ENV_KEYS = frozenset({"PYTHONPATH", "CI", "NO_COLOR", "PYTHONDONTWRITEBYTECODE", "TZ"})
+
+
+class PolicyError(Exception):
+    """A refusal. ``code`` is stable (tests and the model's error text use it)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class PathDenied(PolicyError):
+    pass
+
+
+# ---- globs -----------------------------------------------------------------
+
+@lru_cache(maxsize=256)
+def _glob_re(pattern: str) -> "re.Pattern[str]":
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?"); i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*"); i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*"); i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]"); i += 1
+        else:
+            out.append(re.escape(pattern[i])); i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
+def glob_match(pattern: str, rel: str) -> bool:
+    """``rel`` is a posix path relative to the worktree. A pattern with no ``/`` matches that name at any depth."""
+    rel = rel.strip("/")
+    if "/" not in pattern:
+        pattern = "**/" + pattern
+    return bool(_glob_re(pattern).match(rel))
+
+
+def deny_match(rel: str) -> Optional[str]:
+    for g in DENY_GLOBS:
+        if glob_match(g, rel):
+            return g
+    return None
+
+
+def matches_any(globs, rel: str) -> bool:
+    return any(glob_match(g, rel) for g in globs)
+
+
+def resolve_in_worktree(worktree: Path, path: str) -> Path:
+    """Resolve a model-supplied path to a real path inside the worktree, or raise ``PathDenied``.
+
+    ``realpath`` must land inside the worktree (a symlink or ``..`` out is refused), and neither the
+    path as written nor where it really points may match a deny glob.
+    """
+    if not isinstance(path, str) or not path or "\x00" in path:
+        raise PathDenied("bad_path", "path must be a non-empty string")
+    root = Path(os.path.realpath(worktree))
+    raw = Path(path)
+    cand = raw if raw.is_absolute() else root / raw
+    real = Path(os.path.realpath(cand))
+    if real != root and root not in real.parents:
+        raise PathDenied("outside_worktree", f"{path!r} is outside the task worktree")
+    for label, p in (("written", Path(os.path.normpath(cand))), ("real", real)):
+        try:
+            rel = p.relative_to(root).as_posix()
+        except ValueError:
+            try:
+                rel = real.relative_to(root).as_posix()
+            except ValueError:
+                raise PathDenied("outside_worktree", f"{path!r} is outside the task worktree") from None
+        hit = deny_match(rel)
+        if hit:
+            raise PathDenied("denied", f"{path!r} is denied by policy ({hit})")
+    return real
+
+
+def rel_to(worktree: Path, real: Path) -> str:
+    return real.relative_to(Path(os.path.realpath(worktree))).as_posix()
+
+
+# ---- redaction ---------------------------------------------------------------
+
+def redact_text(text: str) -> tuple[str, int]:
+    """``arail.redact.redact``: known secret values, then key shapes. Returns (text, count)."""
+    from arail.redact import redact
+    return redact(text)
+
+
+# ---- environment -------------------------------------------------------------
+
+_SCRUB = re.compile(r"(?i)(^(ANTHROPIC|GH|GITHUB|AWS|OPENAI|HF|HUGGING|GOOGLE|AZURE|NVIDIA|OPENROUTER|XAI)_"
+                    r"|_KEY$|_TOKEN$|_SECRET$|PASSWORD|PASSPHRASE|CREDENTIAL|^SSH_AUTH_SOCK$|^ARAIL_(PASSWORD|DEV_)|_API$)")
+
+
+def scrub_env(env: dict[str, str]) -> dict[str, str]:
+    """A copy of ``env`` without keys, tokens, provider and git-host variables."""
+    out = {k: v for k, v in env.items() if not _SCRUB.search(k)}
+    out["GIT_TERMINAL_PROMPT"] = "0"
+    return out
+
+
+# ---- repo allowlist ----------------------------------------------------------
+
+@dataclass
+class RepoEntry:
+    name: str
+    path: Path
+    product: str
+    remote: str
+    commands: list[tuple[str, ...]] = field(default_factory=lambda: [tuple(c) for c in DEFAULT_COMMANDS])
+    tools: dict[str, str] = field(default_factory=dict)       # e.g. {"python": "/abs/.venv/bin/python"}
+
+
+def refuse_pipeline(name: str = "", path: object = "", remote: str = "") -> None:
+    """The vault gate as a code constant: ``qukaizen-pipeline`` by name, by any path component, or by remote."""
+    hay = [str(name).lower(), str(remote).lower()]
+    parts = [p.lower() for p in Path(str(path)).parts] if path else []
+    if path:
+        try:
+            parts += [p.lower() for p in Path(os.path.realpath(str(path))).parts]
+        except OSError:
+            pass
+    if any(PIPELINE_NAME in h for h in hay) or PIPELINE_NAME in parts:
+        raise PolicyError("pipeline_refused", f"{PIPELINE_NAME} is never entered by the dev agent")
+
+
+def _git(path: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, timeout=30).stdout.strip()
+
+
+def repos_file() -> Path:
+    from arail.dev.slots import dev_data_dir
+    return dev_data_dir() / "repos.yaml"
+
+
+def load_allowlist(path: Optional[Path] = None, *, default_repo_root: Optional[Path] = None) -> dict[str, RepoEntry]:
+    """``lab/data/dev/repos.yaml``. When absent, the one S1 entry is this checkout (``qukaizen-arail``).
+
+    A ``qukaizen-pipeline`` entry raises ``PolicyError`` whatever the file says.
+    """
+    import yaml
+    path = path or repos_file()
+    out: dict[str, RepoEntry] = {}
+    if path.exists():
+        doc = yaml.safe_load(path.read_text()) or {}
+        for raw in doc.get("repos") or []:
+            name, rpath, remote = str(raw.get("name", "")), raw.get("path", ""), str(raw.get("remote", ""))
+            refuse_pipeline(name, rpath, remote)
+            cmds = [tuple(c) for c in raw.get("commands") or []] or [tuple(c) for c in DEFAULT_COMMANDS]
+            out[name] = RepoEntry(name=name, path=Path(str(rpath)).expanduser(), product=str(raw.get("product", name)),
+                                  remote=remote, commands=cmds, tools={k: str(v) for k, v in (raw.get("tools") or {}).items()})
+        return out
+    root = default_repo_root or Path(__file__).resolve().parents[3]
+    remote = _git(root, "remote", "get-url", "origin") if (root / ".git").exists() else ""
+    refuse_pipeline("qukaizen-arail", root, remote)
+    out["qukaizen-arail"] = RepoEntry(name="qukaizen-arail", path=root, product="arail", remote=remote)
+    return out
+
+
+def argv_allowed(entry: RepoEntry, argv: list[str]) -> bool:
+    """The argv starts with an allowlisted prefix. ``argv[0]`` is compared by basename, so an
+    absolute interpreter path matches ``python``; every later token must match exactly."""
+    if not argv or not all(isinstance(a, str) for a in argv):
+        return False
+    head = os.path.basename(argv[0])
+    if re.fullmatch(r"python[0-9.]*", head):
+        head = "python"
+    probe = (head, *argv[1:])
+    return any(probe[:len(p)] == tuple(p) for p in entry.commands)

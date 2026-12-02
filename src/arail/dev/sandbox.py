@@ -1,0 +1,180 @@
+"""``sandbox-exec`` profile and runner: the boundary around every subprocess the dev agent starts.
+
+The egress guard does not see subprocesses, and an argv allowlist is not enough, because the model
+edits source and the acceptance command runs it. So prepare, ``run_check``, acceptance and the
+verifier all run under a generated profile:
+
+* no network at all (``deny network*``), which includes the local Ollama socket;
+* writes only inside the task worktree (minus ``.git``) and a per-task temp dir;
+* no reads of the workspace folder except the worktree and the allowlisted repos, nor of
+  ``~/.ssh``, ``~/.aws``, ``~/.config/gh``, ``~/Library/Keychains``, ``~/.gnupg``, ``~/.claude``;
+  secret-shaped files (``.env*``, ``secrets.env``, ``*.pem``, ``*.key``, ``id_*``, ``portal*.token``)
+  and ``lab/data`` are denied inside the allowed trees; ``qukaizen-pipeline`` is denied last.
+
+The loop's own ``git commit`` runs outside the sandbox: the loop is trusted code, the model's
+processes are not. ``sandbox-exec`` is deprecated by Apple (assumption A4) and macOS only; without
+it, ``arailctl dev`` exits 5. A separate OS user or container is S3.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+from arail.dev.policy import PIPELINE_NAME
+
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+OUTPUT_CAP_BYTES = 1_000_000
+
+HOME_DENY = (".ssh", ".aws", ".config/gh", "Library/Keychains", ".gnupg", ".claude", ".netrc")
+SECRET_REGEXES = ("(.*/)?[.]env[^/]*$", "(.*/)?secrets[.]env$", "(.*/)?[^/]*[.]pem$", "(.*/)?[^/]*[.]key$",
+                  "(.*/)?id_[^/]*$", "(.*/)?portal[^/]*[.]token$")
+TOOLCHAIN_DIRS = (".venv", "node_modules")
+
+TEMPLATE = """(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(allow file-write* (subpath "{WORKTREE}") (subpath "{TMP}") (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd") (regex #"^/dev/ttys[0-9]+$"))
+(deny file-write* (subpath "{WORKTREE}/.git"))
+(deny file-read* (subpath "{WORKSPACE}"))
+(allow file-read-metadata (subpath "{WORKSPACE}"))
+(allow file-read* (subpath "{WORKTREE}") {ALLOWED_READS})
+(deny file-read* {SECRET_RULES})
+(allow file-read* {TOOLCHAIN_RULES})
+(deny file-read* {LAB_DATA_RULES})
+(deny file-read* {HOME_RULES})
+(deny file-read* (subpath "{WORKSPACE}/{PIPELINE}"))
+"""
+
+
+def available() -> bool:
+    return sys.platform == "darwin" and os.access(SANDBOX_EXEC, os.X_OK)
+
+
+def _q(p: object) -> str:
+    return str(p).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _re_path(p: object) -> str:
+    """A path as a regex literal with no backslashes (SBPL string rules): metacharacters become ``[c]``."""
+    out = []
+    for ch in str(p):
+        if ch in "[]\\\"":
+            raise ValueError(f"path {p!r} has a character the sandbox profile cannot quote")
+        out.append(f"[{ch}]" if ch in ".+()^$|?*{}" else ch)
+    return "".join(out)
+
+
+def template_digest() -> str:
+    """Digest of the rules with the machine's paths left as placeholders (pinned in the task record)."""
+    blob = "\n".join([TEMPLATE, *HOME_DENY, *SECRET_REGEXES, *TOOLCHAIN_DIRS, PIPELINE_NAME])
+    return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()
+
+
+def render_profile(*, worktree: Path, tmp: Path, workspace: Path, allowed_repos: list[Path],
+                   home: Optional[Path] = None) -> str:
+    rp = lambda p: Path(os.path.realpath(p))  # noqa: E731 - sandbox paths must be real paths
+    wt, tmpd, ws = rp(worktree), rp(tmp), rp(workspace)
+    home = rp(home or Path.home())
+    repos = [rp(r) for r in allowed_repos]
+    trees = [wt, *repos]
+    sub = lambda p: f'(subpath "{_q(p)}")'  # noqa: E731
+    secret = " ".join(f'(regex #"^{_re_path(t)}/{r}")' for t in trees for r in SECRET_REGEXES)
+    toolchain = " ".join(sub(t / d) for t in repos for d in TOOLCHAIN_DIRS)
+    lab = " ".join(sub(t / "lab" / "data") for t in trees)
+    homes = " ".join(sub(home / h) for h in HOME_DENY)
+    return TEMPLATE.format(
+        WORKTREE=_q(wt), TMP=_q(tmpd), WORKSPACE=_q(ws), PIPELINE=PIPELINE_NAME,
+        ALLOWED_READS=" ".join(sub(r) for r in repos),
+        SECRET_RULES=secret, TOOLCHAIN_RULES=toolchain or '(literal "/")', LAB_DATA_RULES=lab, HOME_RULES=homes)
+
+
+@dataclass
+class SandboxResult:
+    rc: int
+    output: str
+    timed_out: bool
+    seconds: float
+    truncated: bool = False
+
+
+def run_sandboxed(argv: list[str], *, cwd: Path, profile_path: Path, env: dict[str, str],
+                  timeout_s: float, tmp: Path) -> SandboxResult:
+    """Run ``argv`` under the profile in its own process group; kill the group on timeout.
+    Output (stdout and stderr merged) is capped at 1 MB, keeping the tail."""
+    out_path = Path(tmp) / f".out-{os.getpid()}-{time.monotonic_ns()}"
+    t0 = time.monotonic()
+    timed_out = False
+    with open(out_path, "wb") as fh:
+        try:
+            proc = subprocess.Popen([SANDBOX_EXEC, "-f", str(profile_path), *argv], cwd=str(cwd), env=env,
+                                    stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                    start_new_session=True)
+        except OSError as exc:
+            return SandboxResult(127, f"could not start: {exc}", False, 0.0)
+        try:
+            rc = proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            rc = 124
+    data = out_path.read_bytes()
+    out_path.unlink(missing_ok=True)
+    truncated = len(data) > OUTPUT_CAP_BYTES
+    return SandboxResult(rc, data[-OUTPUT_CAP_BYTES:].decode("utf-8", "replace"), timed_out,
+                         round(time.monotonic() - t0, 3), truncated)
+
+
+_SELF_TEST = r"""
+import errno, socket, sys
+def denied(fn):
+    try:
+        fn()
+    except PermissionError:
+        return True
+    except OSError as e:
+        return e.errno in (errno.EPERM, errno.EACCES)
+    return False
+ws = sys.argv[1]
+ok = {
+  "network": denied(lambda: socket.create_connection(("127.0.0.1", 9), timeout=2)),
+  "write_outside": denied(lambda: open(ws + "/../escaped.txt", "w")),
+  "read_secret": denied(lambda: open(ws + "/.env").read()),
+}
+print(ok)
+sys.exit(0 if all(ok.values()) else 3)
+"""
+
+
+def self_test() -> tuple[bool, str]:
+    """Prove the boundary on this machine: the sandbox starts, the network is closed, a write outside the
+    worktree fails and a ``.env`` cannot be read. Returns ``(ok, reason)``; ``dev`` exits 5 when not ok."""
+    if not available():
+        return False, f"{SANDBOX_EXEC} is not available (macOS only; assumption A4)"
+    base = Path(tempfile.mkdtemp(prefix="arail-dev-selftest-"))
+    try:
+        ws, wt, tmp = base / "ws", base / "ws" / "wt", base / "tmp"
+        wt.mkdir(parents=True); tmp.mkdir()
+        (wt / ".env").write_text("SECRET=1\n")
+        profile = base / "p.sb"
+        profile.write_text(render_profile(worktree=wt, tmp=tmp, workspace=ws, allowed_repos=[], home=base / "home"))
+        r = run_sandboxed([sys.executable, "-I", "-c", _SELF_TEST, str(wt)], cwd=wt, profile_path=profile,
+                          env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TMPDIR": str(tmp)}, timeout_s=30, tmp=tmp)
+        if r.rc != 0:
+            return False, f"sandbox self-test failed (exit {r.rc}): {r.output[-300:].strip()}"
+        return True, ""
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
