@@ -72,6 +72,11 @@ def execute(spec: TaskSpec, repo: RepoEntry, ready: Ready, *, workdir_root: Opti
             workspace = policy.workspace_for(repo.path)
         except policy.WorkspaceError as exc:
             raise NotRun(str(exc)) from exc
+    try:
+        policy.refuse_pipeline(repo.name, repo.path, repo.remote)
+        policy.refuse_pipeline_repo(repo.path)
+    except policy.PolicyError as exc:
+        raise NotRun(f"refused ({exc.code}): {exc}") from exc
     branch = worktree.branch_name(repo, spec.slug)
     try:
         worktree.preflight(repo, branch, spec.base, spec.base_ref)

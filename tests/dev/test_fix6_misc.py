@@ -33,3 +33,66 @@ def test_m3_a_readable_interpreter_is_not_refused(tmp_path):
     from tests.dev.test_loop import fix_add_script
     j, out = run(e, FakeProvider(fix_add_script()))
     assert out.verdict == loop.PASS, out.reason
+
+
+# ---- QA-M4: the vault gate by identity, on synthetic repos only ------------------------------------------------------------------
+
+def _repo(path):
+    path.mkdir(parents=True)
+    (path / "f.txt").write_text("synthetic\n")
+    H.git(path, "init", "-q", "-b", "main"); H.git(path, "add", "-A"); H.git(path, "commit", "-q", "-m", "x")
+    return path
+
+
+def test_m4_a_renamed_clone_with_a_pipeline_remote_is_refused(tmp_path):
+    from arail.dev import policy
+    r = _repo(tmp_path / "ws" / "renamed")
+    H.git(r, "remote", "add", "origin", "git@github.com:someone/QuKaiZen-Pipeline.git")
+    with pytest.raises(policy.PolicyError) as e:
+        policy.refuse_pipeline_repo(r)
+    assert e.value.code == "pipeline_refused"
+
+
+def test_m4_a_worktree_of_a_pipeline_checkout_is_refused_from_the_worktree_side(tmp_path):
+    from arail.dev import policy
+    pipe = _repo(tmp_path / "ws" / "qukaizen-pipeline")
+    H.git(pipe, "worktree", "add", "-q", str(tmp_path / "ws" / "x1"), "-b", "x1")
+    with pytest.raises(policy.PolicyError) as e:
+        policy.refuse_pipeline_repo(tmp_path / "ws" / "x1")
+    assert e.value.code == "pipeline_refused"
+
+
+def test_m4_an_ordinary_repo_and_its_worktree_are_not_refused(tmp_path):
+    from arail.dev import policy
+    r = _repo(tmp_path / "ws" / "plain")
+    H.git(r, "worktree", "add", "-q", str(tmp_path / "ws" / "plain-wt"), "-b", "w")
+    policy.refuse_pipeline_repo(r)
+    policy.refuse_pipeline_repo(tmp_path / "ws" / "plain-wt")
+
+
+def test_m4_a_path_git_cannot_identify_fails_closed(tmp_path):
+    from arail.dev import policy
+    (tmp_path / "notgit").mkdir()
+    for p in (tmp_path / "notgit", tmp_path / "missing"):
+        with pytest.raises(policy.PolicyError) as e:
+            policy.refuse_pipeline_repo(p)
+        assert e.value.code == "repo_unidentified"
+
+
+def test_m4_a_declared_remote_that_contradicts_git_is_refused(tmp_path):
+    from arail.dev import policy
+    r = _repo(tmp_path / "ws" / "plain")
+    H.git(r, "remote", "add", "origin", "git@example.com:x/plain.git")
+    policy.refuse_pipeline_repo(r, "git@example.com:x/plain")
+    with pytest.raises(policy.PolicyError) as e:
+        policy.refuse_pipeline_repo(r, "git@example.com:x/other.git")
+    assert e.value.code == "repo_unidentified"
+
+
+def test_m4_execute_refuses_before_any_change_with_exit_5(tmp_path):
+    from arail.dev import policy
+    pipe = _repo(tmp_path / "ws" / "qukaizen-pipeline")
+    H.git(pipe, "worktree", "add", "-q", str(tmp_path / "ws" / "x1"), "-b", "x1")
+    entry = policy.RepoEntry(name="x", path=tmp_path / "ws" / "x1", product="x", remote="")
+    with pytest.raises(runner.NotRun, match="pipeline_refused"):
+        runner.execute(None, entry, None, workspace=tmp_path / "ws")

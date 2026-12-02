@@ -287,7 +287,6 @@ def test_qa_m3_an_interpreter_the_sandbox_cannot_read_is_not_run(tmp_path):
 # the file is allowlisted, and its checkout becomes readable to the sandbox (the by-name regex, sandbox.py:85, misses it too).
 # ======================================================================================================================
 
-@pytest.mark.xfail(strict=True, reason="QA-M4: a qukaizen-pipeline worktree under another name passes the vault gate")
 def test_qa_m4_a_worktree_of_a_synthetic_pipeline_repo_is_refused(tmp_path):
     ws = Path(os.path.realpath(tmp_path)) / "ws"
     pipe = ws / "qukaizen-pipeline"

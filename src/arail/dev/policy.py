@@ -216,6 +216,53 @@ def refuse_pipeline(name: str = "", path: object = "", remote: str = "") -> None
         raise PolicyError("pipeline_refused", f"{PIPELINE_NAME} is never entered by the dev agent")
 
 
+def _norm_remote(url: str) -> str:
+    u = url.strip().lower().rstrip("/")
+    return u[:-4] if u.endswith(".git") else u
+
+
+def repo_identity(path: object) -> dict:
+    """What a rename of a folder does not change (QA-M4): the repo's own git facts. ``{"common_dir", "toplevel", "worktrees", "remotes"}``
+    from ``git`` itself (a linked worktree reports the checkout it hangs off, and every remote URL in the shared config), or
+    ``PolicyError("repo_unidentified")`` when git cannot say, so the caller fails closed."""
+    p = Path(str(path)).expanduser()
+    if not p.is_dir():
+        raise PolicyError("repo_unidentified", f"{p} is not a directory, so it cannot be identified as a repo")
+
+    def run(*args: str) -> str:
+        r = subprocess.run(["git", "-C", str(p), *args], capture_output=True, text=True, timeout=30)
+        if r.returncode != 0 and args[0] != "config":
+            raise PolicyError("repo_unidentified", f"{p} is not a git work tree ({(r.stderr or '').strip()[:120]}), so it cannot be identified")
+        return r.stdout.strip()
+    try:
+        common = Path(run("rev-parse", "--git-common-dir"))
+        common = common if common.is_absolute() else p / common
+        top = run("rev-parse", "--show-toplevel")
+        wts = [ln[len("worktree "):] for ln in run("worktree", "list", "--porcelain").splitlines() if ln.startswith("worktree ")]
+        remotes = [ln.split(None, 1)[1] for ln in run("config", "--get-regexp", r"^remote\..*\.(pushurl|url)$").splitlines() if " " in ln]
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise PolicyError("repo_unidentified", f"git could not identify {p}: {type(exc).__name__}") from exc
+    return {"common_dir": str(Path(os.path.realpath(common))), "toplevel": str(Path(os.path.realpath(top))),
+            "worktrees": [str(Path(os.path.realpath(w))) for w in wts], "remotes": remotes}
+
+
+def refuse_pipeline_repo(path: object, declared_remote: str = "") -> None:
+    """The vault gate by identity, after the by-name checks (QA-M4): refuse when the repo at ``path`` IS ``qukaizen-pipeline`` under another
+    folder name. It looks at the checkout a linked worktree hangs off (the common git dir and every worktree path git lists) and at every
+    remote URL in the repo's config. It fails closed: a path git cannot identify, or a declared ``remote`` that contradicts the repo's
+    own remotes, is refused. It never opens a file inside the repo: only ``git`` is asked.
+
+    Not covered: a pipeline checkout that was renamed, has no remote naming it, and is allowlisted only through a clone made by hand."""
+    ident = repo_identity(path)
+    hay = [ident["common_dir"], ident["toplevel"], *ident["worktrees"]]
+    parts = [q.lower() for h in hay for q in Path(h).parts]
+    if PIPELINE_NAME in parts or any(PIPELINE_NAME in r.lower() for r in ident["remotes"]):
+        raise PolicyError("pipeline_refused", f"{PIPELINE_NAME} is never entered by the dev agent (the repo at {path} is a checkout or worktree of it)")
+    if declared_remote and ident["remotes"] and _norm_remote(declared_remote) not in {_norm_remote(r) for r in ident["remotes"]}:
+        raise PolicyError("repo_unidentified", f"repos.yaml says the remote of {path} is {declared_remote!r} but git lists "
+                          f"{sorted(set(ident['remotes']))}; the repo cannot be identified, so it is refused")
+
+
 def _git(path: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, timeout=30).stdout.strip()
 
@@ -238,6 +285,8 @@ def load_allowlist(path: Optional[Path] = None, *, default_repo_root: Optional[P
         for raw in doc.get("repos") or []:
             name, rpath, remote = str(raw.get("name", "")), raw.get("path", ""), str(raw.get("remote", ""))
             refuse_pipeline(name, rpath, remote)
+            if Path(str(rpath)).expanduser().exists():
+                refuse_pipeline_repo(rpath, remote)
             cmds = [tuple(c) for c in raw.get("commands") or []] or [tuple(c) for c in DEFAULT_COMMANDS]
             out[name] = RepoEntry(name=name, path=Path(str(rpath)).expanduser(), product=str(raw.get("product", name)),
                                   remote=remote, commands=cmds, tools={k: str(v) for k, v in (raw.get("tools") or {}).items()})
@@ -245,6 +294,8 @@ def load_allowlist(path: Optional[Path] = None, *, default_repo_root: Optional[P
     root = default_repo_root or Path(__file__).resolve().parents[3]
     remote = _git(root, "remote", "get-url", "origin") if (root / ".git").exists() else ""
     refuse_pipeline("qukaizen-arail", root, remote)
+    if (root / ".git").exists():
+        refuse_pipeline_repo(root)
     out["qukaizen-arail"] = RepoEntry(name="qukaizen-arail", path=root, product="arail", remote=remote)
     return out
 
