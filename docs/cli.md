@@ -963,6 +963,39 @@ policy). See `docs/nucleus.md` for the full tour.
 Measure local model TPS for autoresearch routing. Defaults to `--all`
 when no args are given. Unchanged.
 
+### `dev <verb>`
+
+The local development agent (software-factory S1; full account in `docs/dev-agent.md`). It takes a goal plus
+acceptance commands for one allowlisted repo, works it on one **local** model in its own git worktree and
+branch, and ends only when an independent rerun of the acceptance commands passes. It never pushes and never
+merges, has no frontier or cloud slot, and runs every model-influenced subprocess under a `sandbox-exec`
+profile (no network; writes only in the worktree). It needs the lab's `.venv` (exit 5 without it).
+
+| Verb | What it does |
+|---|---|
+| `dev "<goal>" --accept "<argv>" [--accept ...] [--protect <glob>] [--tag bugfix] [--repo <name>] [--base <ref>] [--yes]` | Build a spec from the flags, show it, confirm on a tty, run it. `--accept` may start with `VAR=value` tokens (`PYTHONPATH`, `CI`, `NO_COLOR`, `PYTHONDONTWRITEBYTECODE`, `TZ`). Run it from inside the allowlisted repo |
+| `dev run <spec.yaml> [--yes]` | Run an `arail.dev-task-spec/v1` file |
+| `dev continue <task> "<more>"` | A new task whose base is that task's branch head |
+| `dev probe [<tier>] [--no-long-context]` | Native, then text-mode, 20-call tool session plus one long-context call, keyed by model digest. A slot with no probe for its current digest is "unprobed" and tasks exit 5 |
+| `dev status` | Tasks and states; a `running` task whose process is gone is shown `interrupted` (no silent resume) |
+| `dev report <task>` | The verdict, each number with its meaning, bar, out-of-range reading and where the failure lives, then where the task failed |
+| `dev verify <task>` | Rerun the independent verifier on the task's branch |
+| `dev bench [--slot <tier>] [--runs 3] [--task <id> ...] [--validity-only] [--max-minutes 90]` | The seven-task replay benchmark (`bench/dev/tasks.yaml`) in scratch clones; appends `arail.dev-bench/v1` to `lab/data/dev/bench.jsonl` |
+
+`dev queue` (S3) and `dev budget` (S2) exit `2` in this slice.
+
+| Exit | Meaning for `dev` |
+|---|---|
+| `0` | Verified PASS: the loop and the verifier both saw every acceptance command exit 0, protected files unchanged, tree clean |
+| `1` | Finished without PASS (FAIL, FLAKY, ESCALATION_NEEDED, STOPPED_CAP, ALREADY_PASSING, ERROR, refused halted), or a policy refusal (repo not on the allowlist, `qukaizen-pipeline`, branch exists, dirty base) |
+| `2` | Usage error or invalid spec (the field is named) |
+| `5` | Not run, nothing recorded: no `.venv`, no sandbox, no configured or probed slot, backend down, `env.prepare` failed, tag `planning`/`architecture` |
+| `130` | Interrupted; the branch is kept |
+
+Config: `config/dev-slots.yaml` (committed, empty) overlaid by `lab/data/dev/slots.yaml`; the repo allowlist is
+`lab/data/dev/repos.yaml` (default: this checkout only). Env: `ARAIL_DEV_WORKDIR` (worktree parent, default
+`<repo>/../<repo>-dev-wt`), `ARAIL_DEV_DATA_DIR` (default `lab/data/dev`), `ARAIL_DEV_LIVE=1` (the opt-in live test).
+
 ### `mastra <op>`
 
 Opt-in, maximus-only Mastra Studio spike (experimental). Not part of `setup`; needs Node 22.13+.
