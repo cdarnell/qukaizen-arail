@@ -153,6 +153,7 @@ def test_arailctl_dev_arm_runs_this_checkout_and_exits_5_without_a_venv(tmp_path
 def test_verify_and_continue_work_from_a_finished_task(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path / "devdata"))
     e = H.make_env(tmp_path)
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(e.ws))
     from arail.dev import worktree
     from arail.dev.spec import load_spec
     monkeypatch.setattr("arail.dev.policy.load_allowlist", lambda *a, **k: e.allow)
@@ -173,3 +174,22 @@ def test_verify_and_continue_work_from_a_finished_task(tmp_path, monkeypatch, ca
         cli.main(["continue", spec.id, "also handle negative numbers", "--yes"])
     base, goal, slug = seen.value.args[0]
     assert base == res.record["pinned"]["repo"]["head_commit"] and "Follow-up:\nalso handle negative numbers" in goal and slug.endswith("-c2")
+
+
+@pytest.mark.skipif(not available(), reason="needs sandbox-exec")
+def test_workspace_comes_from_one_root_and_the_rendered_profile_is_saved(tmp_path, monkeypatch):    # B1 (c), (d)
+    monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path / "devdata"))
+    e = H.make_env(tmp_path)
+    from arail.dev.spec import load_spec
+    spec = load_spec(H.spec_raw(), e.allow, now_slug="t")
+    ready = runner.Ready(provider=FakeProvider(fix_add_script()), slot=e.slot, probe={"tool_mode": "native", "probe_digest": "sha256:x", "usable": True})
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(tmp_path / "elsewhere"))
+    with pytest.raises(runner.NotRun, match="not inside the workspace root"):
+        runner.execute(spec, e.entry, ready, workdir_root=e.ws / "wt-root", allowed_repos=[e.repo], ledger_path=e.ledger)
+    assert not (e.ws / "wt-root").exists()                                  # refused before anything was created
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(e.ws))
+    res = runner.execute(spec, e.entry, ready, workdir_root=e.ws / "wt-root", allowed_repos=[e.repo], ledger_path=e.ledger)
+    assert res.exit_code == 0, res.reason
+    prof = (tmp_path / "devdata" / "tasks" / spec.id / "sandbox-profile.sb").read_text()
+    assert f'(deny file-read-data (subpath "{e.ws}"))' in prof and "(deny network*)" in prof
+    assert "sandbox-profile" not in json.dumps(res.record["pinned"]) and str(e.ws) not in json.dumps(res.record["pinned"])

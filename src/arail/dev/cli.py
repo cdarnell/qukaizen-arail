@@ -103,7 +103,10 @@ def _run_spec(raw: dict, args, allow) -> int:
         return runner.EXIT_NOT_RUN
     repo = allow[spec.repo]
     try:
-        res = runner.execute(spec, repo, ready, emit=print, workspace=repo.path.parent, allowed_repos=[repo.path])
+        res = runner.execute(spec, repo, ready, emit=print, allowed_repos=[repo.path])
+    except runner.NotRun as exc:
+        _err(f"not run: {exc}")
+        return runner.EXIT_NOT_RUN
     except KeyboardInterrupt:
         return runner.EXIT_INTERRUPTED
     o = res.outcome
@@ -220,11 +223,16 @@ def cmd_verify(args, allow) -> int:
     if entry is None:
         _err("the task's repo is not on the allowlist")
         return runner.EXIT_FAIL
+    try:
+        ws = policy.workspace_for(entry.path)
+    except policy.WorkspaceError as exc:
+        _err(f"not run: {exc}")
+        return runner.EXIT_NOT_RUN
     p = rec["pinned"]
     req = {"repo_path": str(entry.path), "task_worktree": rec["environment"]["local"]["worktree"], "branch": p["repo"]["branch"],
            "base": p["repo"]["base_commit"], "head": p["repo"]["head_commit"], "protected": p["repo"]["protected"]["globs"],
            "protected_digest_base": p["repo"]["protected"]["digest_base"], "acceptance": spec["acceptance"],
-           "workspace": str(entry.path.parent), "allowed_repos": [str(entry.path)], "tools": entry.tools,
+           "workspace": str(ws), "allowed_repos": [str(entry.path)], "tools": entry.tools,
            "prepare": spec["env"]["prepare"], "links": [], "spec_digest": p["spec_digest"]}
     v = loop.default_verify(req, d)
     print(json.dumps({"verifier": v.get("verdict"), "reason": v.get("reason"), "exits": v.get("exits")}, indent=1))

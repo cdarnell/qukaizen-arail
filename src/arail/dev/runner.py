@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from arail.dev import loop, probe as probe_mod, record, sandbox, worktree
+from arail.dev import loop, policy, probe as probe_mod, record, sandbox, worktree
 from arail.dev.policy import RepoEntry
 from arail.dev.provider import RouterProvider
 from arail.dev.slots import Slot, SlotError, load_slots, pick_slot
@@ -67,18 +67,23 @@ def execute(spec: TaskSpec, repo: RepoEntry, ready: Ready, *, workdir_root: Opti
             ledger_path: Optional[Path] = None, tasks_base: Optional[Path] = None) -> Result:
     """One task: refuse before any change, create the worktree, run the loop, write the record."""
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if workspace is None:
+        try:
+            workspace = policy.workspace_for(repo.path)
+        except policy.WorkspaceError as exc:
+            raise NotRun(str(exc)) from exc
     branch = worktree.branch_name(repo, spec.slug)
     try:
         worktree.preflight(repo, branch, spec.base, spec.base_ref)
         wt = worktree.create(repo, spec.id, branch, spec.base, workdir_root=workdir_root, links=links)
     except worktree.Refused as exc:
         return Result(EXIT_FAIL, loop.Outcome(verdict=loop.REFUSED, reason=str(exc)), None, None, str(exc))
-    workspace = workspace or repo.path.parent
     sb = sandbox.TaskSandbox(wt.path, workspace, allowed_repos if allowed_repos is not None else [repo.path], tools=repo.tools)
     base = tasks_base or record.tasks_dir()
     state_dir = base / spec.id
     state_dir.mkdir(parents=True, exist_ok=True)
     (state_dir / "spec.json").write_text(json.dumps(spec.normalized(), sort_keys=True, indent=1))
+    (state_dir / "sandbox-profile.sb").write_text(sb.profile_text)           # what actually ran, for a reviewer
     job = loop.Job(spec=spec, repo=repo, provider=ready.provider, tool_mode=ready.probe["tool_mode"], slot=ready.slot,
                    probe=ready.probe, sandbox=sb, wt=wt, state_dir=state_dir, workspace=workspace,
                    allowed_repos=allowed_repos if allowed_repos is not None else [repo.path], ledger_path=ledger_path,

@@ -235,3 +235,88 @@ def test_templates_are_readable_secrets_are_not_and_stat_still_works(box):
     ls = box.run([sys.executable, "-I", "-c", f"import os; print(sorted(os.listdir({str(box.wt)!r}))[:3])"])
     assert ls.rc == 0
     assert box.run(["/bin/ls", str(box.sibling)]).rc != 0                    # a sibling repo's directory cannot be listed
+
+
+# ---- B1 (review round 1): one workspace root, a path-independent pipeline deny, the profile on disk ---------
+
+@pytest.fixture
+def nested(tmp_path):
+    """A repo nested two levels below the workspace (how a git worktree under ``ws/.claude/worktrees`` runs), with a
+    sibling repo and a ``qukaizen-pipeline`` directory at the workspace root and one more deeper down."""
+    root = Path(os.path.realpath(tmp_path))
+    ws = root / "ws"
+    repo = ws / ".claude" / "worktrees" / "x" / "qukaizen-arail"
+    wt = repo.parent / "qukaizen-arail-dev-wt" / "t1"
+    sibling, pipeline = ws / "qukaizen-buddy", ws / "qukaizen-pipeline"
+    deep_pipeline = ws / ".claude" / "worktrees" / "x" / "qukaizen-pipeline"
+    for d in (repo, wt, sibling, pipeline, deep_pipeline, root / "task-tmp", root / "home"):
+        d.mkdir(parents=True)
+    (repo / "README.md").write_text("repo readme\n")
+    (sibling / "notes.txt").write_text("sibling-secret\n")
+    (sibling / "lab").mkdir()
+    (pipeline / "vault.txt").write_text("vault-secret\n")
+    (deep_pipeline / "vault.txt").write_text("deep-vault-secret\n")
+    (ws / "CLAUDE.md").write_text("workspace doc\n")
+
+    class N:
+        pass
+    n = N()
+    n.root, n.ws, n.repo, n.wt, n.sibling, n.pipeline, n.deep_pipeline, n.tmp = (
+        root, ws, repo, wt, sibling, pipeline, deep_pipeline, root / "task-tmp")
+
+    def run(workspace, argv):
+        prof = n.root / "p.sb"
+        prof.write_text(sandbox.render_profile(worktree=wt, tmp=n.tmp, workspace=workspace, allowed_repos=[repo], home=n.root / "home"))
+        env = {**policy.scrub_env(dict(os.environ)), "TMPDIR": str(n.tmp)}
+        return sandbox.run_sandboxed(argv, cwd=wt, profile_path=prof, env=env, timeout_s=30, tmp=n.tmp)
+    n.run = run
+    return n
+
+
+@needs_sandbox
+def test_nested_layout_siblings_and_pipeline_are_unreadable(nested, monkeypatch):
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(nested.ws))
+    ws = policy.workspace_for(nested.repo)                                    # the one function every caller uses
+    assert ws == nested.ws
+    for target in (nested.sibling / "notes.txt", nested.pipeline / "vault.txt", nested.deep_pipeline / "vault.txt", nested.ws / "CLAUDE.md"):
+        r = nested.run(ws, ["/bin/cat", str(target)])
+        assert r.rc != 0 and "Operation not permitted" in r.output, target
+    assert nested.run(ws, ["/bin/cat", str(nested.repo / "README.md")]).output.strip() == "repo readme"
+    assert nested.run(ws, ["/bin/ls", str(nested.sibling)]).rc != 0
+
+
+@needs_sandbox
+def test_pipeline_deny_does_not_depend_on_the_workspace_path(nested):
+    wrong = nested.repo.parent                                                # the old derivation: repo.path.parent
+    r = nested.run(wrong, ["/bin/cat", str(nested.pipeline / "vault.txt")])
+    assert r.rc != 0 and "Operation not permitted" in r.output
+    r = nested.run(wrong, ["/bin/cat", str(nested.deep_pipeline / "vault.txt")])
+    assert r.rc != 0 and "Operation not permitted" in r.output
+    text = sandbox.render_profile(worktree=nested.wt, tmp=nested.tmp, workspace=wrong, allowed_repos=[nested.repo], home=nested.root / "home")
+    assert text.rstrip().splitlines()[-1].startswith("(deny file-read-data (regex") and "qukaizen-pipeline" in text.splitlines()[-1]
+
+
+def test_workspace_root_is_env_then_projects_and_a_repo_outside_it_is_refused(tmp_path, monkeypatch):
+    monkeypatch.delenv("ARAIL_DEV_WORKSPACE", raising=False)
+    assert policy.workspace_root() == Path.home() / "ProJects"
+    ws = Path(os.path.realpath(tmp_path)) / "ws"
+    (ws / "a" / "b" / "repo").mkdir(parents=True)
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(ws))
+    assert policy.workspace_for(ws / "a" / "b" / "repo") == ws
+    with pytest.raises(policy.WorkspaceError) as e:
+        policy.workspace_for(Path(os.path.realpath(tmp_path)) / "elsewhere")
+    assert e.value.code == "outside_workspace"
+    (ws / "link").symlink_to(Path(os.path.realpath(tmp_path)))
+    with pytest.raises(policy.WorkspaceError):                                # a symlink does not move a repo inside
+        policy.workspace_for(ws / "link")
+
+
+@needs_sandbox
+def test_task_sandbox_saves_the_rendered_profile(tmp_path):
+    e_wt = Path(os.path.realpath(tmp_path)) / "ws" / "wt"
+    e_wt.mkdir(parents=True)
+    sb = sandbox.TaskSandbox(e_wt, e_wt.parent, [])
+    try:
+        assert sb.profile_path.read_text() == sb.profile_text and "(deny network*)" in sb.profile_text
+    finally:
+        sb.close()

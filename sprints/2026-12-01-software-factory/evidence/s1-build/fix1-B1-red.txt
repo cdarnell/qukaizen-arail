@@ -1,0 +1,12 @@
+
+tests/dev/test_security.py:301: AttributeError
+=============================== warnings summary ===============================
+tests/dev/test_security.py::test_nested_layout_siblings_and_pipeline_are_unreadable
+    from starlette.testclient import TestClient
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/dev/test_security.py::test_nested_layout_siblings_and_pipeline_are_unreadable
+FAILED tests/dev/test_security.py::test_pipeline_deny_does_not_depend_on_the_workspace_path
+FAILED tests/dev/test_security.py::test_workspace_root_is_env_then_projects_and_a_repo_outside_it_is_refused
+3 failed, 1 passed, 25 deselected, 1 warning in 0.11s

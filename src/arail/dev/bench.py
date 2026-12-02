@@ -41,7 +41,7 @@ def tasks_file() -> Path:
 
 
 def workspace_root() -> Path:
-    return Path(os.getenv("ARAIL_DEV_WORKSPACE") or Path.home() / "ProJects")
+    return policy.workspace_root()
 
 
 def load_tasks(path: Optional[Path] = None) -> dict:

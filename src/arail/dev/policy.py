@@ -48,6 +48,28 @@ class PathDenied(PolicyError):
     pass
 
 
+class WorkspaceError(PolicyError):
+    """The repo is not inside the workspace root the sandbox is built around (exit 5: not run)."""
+
+
+# ---- the workspace root --------------------------------------------------------
+
+def workspace_root() -> Path:
+    """The one workspace root every caller (goal form, ``run``, ``continue``, ``verify``, the bench) builds the sandbox on:
+    ``ARAIL_DEV_WORKSPACE``, else ``~/ProJects``. It is never derived from where a repo happens to sit."""
+    return Path(os.getenv("ARAIL_DEV_WORKSPACE") or Path.home() / "ProJects")
+
+
+def workspace_for(repo_path: object) -> Path:
+    """The real workspace root, or ``WorkspaceError`` when ``repo_path`` (by realpath) is not inside it."""
+    ws = Path(os.path.realpath(workspace_root()))
+    rp = Path(os.path.realpath(str(repo_path)))
+    if rp != ws and ws not in rp.parents:
+        raise WorkspaceError("outside_workspace", f"{rp} is not inside the workspace root {ws} (set ARAIL_DEV_WORKSPACE); "
+                             "the sandbox cannot tell siblings from the repo without it")
+    return ws
+
+
 # ---- globs -----------------------------------------------------------------
 
 @lru_cache(maxsize=256)

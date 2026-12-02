@@ -11,7 +11,10 @@ verifier all run under a generated profile:
   ``~/.ssh``, ``~/.aws``, ``~/.config/gh``, ``~/Library/Keychains``, ``~/.gnupg``, ``~/.claude``;
   secret-shaped files (``.env*``, ``secrets.env``, ``*.pem``, ``*.key``, ``id_*``, ``portal*.token``)
   and ``lab/data`` are denied inside the allowed trees (``.env.example`` and its sibling templates are
-  readable: they are committed, and tests read them); ``qukaizen-pipeline`` is denied last.
+  readable: they are committed, and tests read them); ``qukaizen-pipeline`` is denied last, twice: under the
+  workspace root and, by name, anywhere on the machine.
+
+The workspace root is one function (``policy.workspace_for``), never ``repo.path.parent``.
 
 The loop's own ``git commit`` runs outside the sandbox: the loop is trusted code, the model's
 processes are not. ``sandbox-exec`` is deprecated by Apple (assumption A4) and macOS only; without
@@ -56,6 +59,7 @@ TEMPLATE = """(version 1)
 (deny file-read-data {LAB_DATA_RULES})
 (deny file-read-data {HOME_RULES})
 (deny file-read-data (subpath "{WORKSPACE}/{PIPELINE}"))
+(deny file-read-data (regex #"/{PIPELINE}(/|$)"))
 """
 
 
