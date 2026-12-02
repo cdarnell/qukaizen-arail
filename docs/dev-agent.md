@@ -102,7 +102,7 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
   <name> (<path>)`), a path the model adds when its top-level module name, under an import root the harness can name, is such a
   module. The roots checked are the acceptance `cwd`, each `PYTHONPATH` entry and each directory that holds a protected test
   target; in addition (R4-S1) an added `X.py`, or a new package `X/__init__.py`, is checked **anywhere in the tree** when its
-  parent directory is not a regular package at head (a file inside a package cannot shadow a top-level name). "Installed" is asked
+  parent directory is not a regular package **at base** (a file inside a package cannot shadow a top-level name; a package the same change makes does not count, so `lib/__init__.py` followed by `lib/colorsys.py` is refused, and so is a new package holding a stdlib-named module such as `newpkg/types.py`: rename it). "Installed" is asked
   of the acceptance interpreter with `python -E`, outside the worktree, with your real `HOME`, so a user site-packages directory
   counts; a bare `python` resolves to the repo's configured interpreter, as the sandbox resolves it. Examples refused: `pytest.py`,
   `src/pytest.py`, `src/pluggy.py`, `lib/colorsys.py`, `a/wave.py`, `py_compile.py`, `src/ruff.py`, a new package `_pytest/`. The same
@@ -112,7 +112,7 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
   file is exempt, since the verdict ignores it. If the module probe cannot run, the verdict is `FLAKY`, not `PASS`. There is no rename
   tool; a path under an existing package is not a new top-level name. **Not checked:** which directories a repo's configuration adds
   at run time (`pythonpath` in a config file, an editable install's `.pth`) are not read, so the repo-module rule covers only the
-  roots above; the stdlib and installed rule does not depend on them, because it applies wherever the file sits.
+  roots above; the stdlib and installed rule does not depend on them, because it applies wherever the file sits, unless base already has that directory as a package.
 * **Only the acceptance commands end a task.** A reply with no tool call gets one re-prompt with the failing output;
   "done" is never accepted.
 * **Verify** is a separate process, in the same sandbox. It is handed only where things are and the spec's digest; it reads
@@ -141,12 +141,19 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
   **The count floor** (R4-B1). The verifier runs the acceptance commands on base itself for a baseline (the loop's own baseline
   is not read), then reruns them on base plus the changes. For pytest, `node --test` (TAP or the spec reporter), vitest, jest
   and mocha, whose base run printed a summary, PASS needs a summary on the rerun with `failed == 0` and `passed >= base passed +
-  base failed`, read only from the runner's **final** summary line; `skipped`, `xfailed`, `xpassed`, `deselected` and `todo` are
-  never passed. A rerun below that is `FAIL` with the reason "the runner reported <p> passed, <f> failed; base had <n> tests
+  base failed`, read only from the runner's **final** summary line, in the format that runner prints (a pytest-shaped line printed by a
+  `node --test` run is not a summary, and a TAP block in a pytest run is not one either); `skipped`, `xfailed`, `xpassed`,
+  `deselected` and `todo` are never passed. pytest 9's `N subtests passed` is not a test and does not hide the line. pytest counts a
+  test that fails in its call and errors in teardown twice (`1 failed, 1 error`); when base had errors, the rerun needs `passed >=
+  base passed + base failed - base errors` and no more skipped, xfailed, xpassed or deselected tests than base had. A module that
+  fails to collect at base counts as one test, so the floor is weak there (SF16 fixes it). A rerun below the floor is `FAIL` with the reason "the runner reported <p> passed, <f> failed; base had <n> tests
   (<bp> passed, <bf> failed): tests were skipped, xfailed or not run", and the loop applies the same rule, so it never stops on
   such a result and the model gets that sentence as feedback. A command whose output the harness does not read (a `node <file>` or
   `python <file>` script, a static check, an UNKNOWN command, **unittest**, which prints its count to a line this harness does not
-  parse) is marked `count_floor: not checked (<reason>)` on the PASS line, in the record and in `dev report`. The PASS line and the
+  parse) is marked `count_floor: not checked (<reason>)` on the PASS line, in the record and in `dev report`; an argv that turns the summary line off
+  (`-qq`, `--quiet` twice, `-p no:terminal`) draws a warning at spec load. On a non-zero exit the floor reads `n/a (exit <rc>)`
+  everywhere (accept, the `run_check` result, the ledger, the record, the bench): the command failed on its own and the floor says
+  nothing. The bench reports the weakest floor over all of a task's commands. The PASS line and the
   record also list every changed file outside the source extensions (`.py .pyi .ts .tsx .js .jsx .mjs .cjs`) as "tests may read
   these: check them". Only pytest and `node --test` have been run through the loop; the vitest, jest and mocha summaries are parsed from fixture text and have not been run. Residual, filed as SF16 and SF17: code under test can print a summary and exit, rewrite the runner's
   report, or special-case the inputs; no exit-code or count check closes that.
@@ -212,7 +219,7 @@ verifier's as `verify-sandbox-profile.sb`) in the task's folder under `lab/data/
 
 * The branch `qukaizen/<product>-<slug>` in a sibling worktree `<repo>-dev-wt/<task>` (`ARAIL_DEV_WORKDIR`).
 * `lab/data/dev/ledger.jsonl`: one `arail.dev-ledger/v1` line per iteration (turns, tools, tokens with their source,
-  acceptance exit codes, progress, the trigger, redaction count, trace id). If a line cannot be written, the task stops.
+  acceptance exit codes, progress, the trigger, redaction count, trace id, and `edit_fail_reason`: the reason code of the iteration's last refused edit, such as `no_match`, `stale_version` or `protected`, or `none`; never file contents or a path). If a line cannot be written, the task stops.
 * `lab/data/dev/tasks/<id>/record.json`: `arail.dev-task/v1`, shaped like 3DEval's `3d-eval.run/v1`. `pinned` is hashed
   (`receipt_digest = sha256(canonical(pinned))`, integers only, decimals as strings); `environment` is not. Repos are
   named by remote plus 40-hex commit; local paths live only in `environment`. `train_eligible` is `false` on every
