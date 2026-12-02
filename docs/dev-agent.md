@@ -122,7 +122,9 @@ fixes (`bench/dev/tasks.yaml`): clone the source repo read-only (`git clone --sh
 and pass with the real fix, under the sandbox), then the unchanged loop and verifier, run-major. A task that is not
 valid on this machine is `invalid`, never counted as failed. A task counts as passed at 2 of 3 runs. With n = 7 each
 task is 14 points and run-to-run noise is at least one task: read the count as a screen. S1's bar is 3 of 7, zero false
-passes. Results append to `lab/data/dev/bench.jsonl`. Rerun on every new model or loop change.
+passes. Results append to `lab/data/dev/bench.jsonl`. Rerun on every new model or loop change. The sources are read from
+`~/ProJects/<repo>` (`ARAIL_DEV_WORKSPACE` overrides); a Python task's interpreter is that repo's `.venv/bin/python`
+(`ARAIL_DEV_BENCH_PYTHON` overrides, for another machine or CI).
 
 ## Tests
 

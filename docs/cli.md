@@ -994,7 +994,8 @@ profile (no network; writes only in the worktree). It needs the lab's `.venv` (e
 
 Config: `config/dev-slots.yaml` (committed, empty) overlaid by `lab/data/dev/slots.yaml`; the repo allowlist is
 `lab/data/dev/repos.yaml` (default: this checkout only). Env: `ARAIL_DEV_WORKDIR` (worktree parent, default
-`<repo>/../<repo>-dev-wt`), `ARAIL_DEV_DATA_DIR` (default `lab/data/dev`), `ARAIL_DEV_LIVE=1` (the opt-in live test).
+`<repo>/../<repo>-dev-wt`), `ARAIL_DEV_DATA_DIR` (default `lab/data/dev`), `ARAIL_DEV_WORKSPACE` and `ARAIL_DEV_BENCH_PYTHON` (the bench's sources and interpreter),
+`ARAIL_DEV_LIVE=1` (the opt-in live test).
 
 ### `mastra <op>`
 

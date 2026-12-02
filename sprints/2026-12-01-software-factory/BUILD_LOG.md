@@ -1,42 +1,191 @@
 # Build log: software factory S1 (`arailctl dev`)
 
 **Architecture:** [ARCHITECTURE.md](./ARCHITECTURE.md), plan gate passed at `f763c684`
-**Started:** 2026-12-01
+**Started:** 2026-12-01 (local; the commits are stamped 2026-12-02 UTC)
 **Scope:** S1 only (ARCHITECTURE "Sliced roadmap": sections 1 to 5 and 8 to 10, the bench, one slot).
-**Stand-in model:** `gemma-4-26b-a4b` on local Ollama. No frontier slot, no paid API, no provider key.
+**Stand-in model:** `gemma-4-26b-a4b` on local Ollama (owner decision 2). No frontier slot, no paid API, no provider key was used or is reachable.
+**Branch:** `qukaizen/arail-software-factory` (not pushed; no PR).
 
 ## Plan
 
-New code lives in a new package `src/arail/dev/`; the only edits to existing files are the router
-chat path (`router/backends.py`, `router/core.py`), the `dev` case arm in `arailctl`, `docs/cli.md`
-and `sprints/BACKLOG.md`. Tests go under `tests/dev/` and `tests/router/`.
+New code lives in a new package `src/arail/dev/`; the only edits to existing files are the router chat path
+(`router/backends.py`, `router/core.py`), a `dev)` arm in `arailctl`, `docs/cli.md` and `sprints/BACKLOG.md`.
+Tests are under `tests/dev/` and `tests/router/test_chat_path.py`.
 
 | # | Impl. step | Files | Change | Test (written first for the risky ones) |
 |---|---|---|---|---|
 | 1 | order 1 | `router/backends.py`, `router/core.py`, `tests/router/test_chat_path.py` | `ChatTurn`, `BaseBackend.chat`, `OllamaNativeBackend.chat`, `OpenAICompatBackend.chat`, `ModelRouter.chat` (hold gate, airgap check, trace, cost) | R-D7-1, R-tokens-1, F11, F27 |
-| 2 | order 1 | `dev/provider.py`, `dev/slots.py` | `Provider` interface, `RouterProvider` (inside `agent_call("dev")`), `FakeProvider`, slot loader that refuses frontier and cloud | U-slots, U-provider-2 |
-| 3 | order 2 | `dev/codec.py`, `dev/probe.py` | native and text tool-call codec, digest-keyed `dev probe` | U-codec-1..3, U-probe-1..2 |
-| 4 | order 3 | `dev/policy.py`, `dev/sandbox.py` | path policy, deny globs, redaction, allowlist, pipeline constant, `sandbox-exec` profile and self-test | security tests first: S-net-1, S-secret-1,2, S-redact-1, S-path-1, S-allow-1,2, S-git-1..4, S-sandbox-0 |
-| 5 | order 4 | `dev/tools.py` | tool runner, `replace_lines`, `edit_file`, `write_file`, `run_check`, `git_info`, post-edit syntax check | U-tools-2, U-edit-1..5 |
-| 6 | order 5 | `dev/spec.py`, `dev/ledger.py`, `dev/loop.py` | spec loader, ledger, state machine, caps, T1..T8 as terminal triggers, compaction | U-loop-1..6, U-ledger-2, I-loop-3 |
-| 7 | order 6 | `dev/worktree.py`, `dev/verify.py` | worktree and branch, loop commits, independent verifier process | I-preflight-1,2, I-verify-2, I-crash-1, I-hold-1, I-env-1 |
-| 8 | order 7 | `dev/record.py`, `dev/teaching.py`, `tests/dev/fixtures/` | `arail.dev-task/v1`, integers-only digest, golden fixture from 3DEval `digestOfJson`, legend | R-digest-1, legend coverage |
-| 9 | order 8 | `dev/cli.py`, `dev/__main__.py`, `arailctl`, `docs/cli.md` | verbs `run`, `probe`, `status`, `report`, `verify`, `bench`; exit codes | CLI tests |
-| 10 | order 9 | `bench/dev/tasks.yaml`, `dev/bench.py` | bench fixture, runner, validity check; run probe and bench on the stand-in | validity check on this machine; opt-in live test `ARAIL_DEV_LIVE=1` |
-| 11 | order 10 | `docs/dev-agent.md`, `sprints/BACKLOG.md` | docs, BACKLOG entries for the debt ARCHITECTURE lists | n/a |
+| 2 | order 1 | `dev/provider.py`, `dev/slots.py`, `dev/codec.py` | `RouterProvider` (inside `agent_call("dev")`), `FakeProvider`, slot loader that refuses frontier and cloud, tool-call codec | U-slots, U-codec-1..3, U-provider-2 |
+| 3 | order 2 | `dev/probe.py`, `dev/teaching.py` | digest-keyed `dev probe` (native, text, long context) and the legend | U-probe-1,2 |
+| 4 | order 3 | `dev/policy.py`, `dev/sandbox.py` | path policy, deny globs, redaction, allowlists, pipeline constant, `sandbox-exec` profile and self-test | security tests first: S-sandbox-0, S-net-1, S-secret-1,2, S-redact-1, S-path-1, S-allow-1,2, S-git-1..3 |
+| 5 | order 4 | `dev/tools.py` | tools, edits, post-edit syntax check | U-tools-2, U-edit-1..5, S-git-4 |
+| 6 | order 5, 6 | `dev/spec.py`, `dev/ledger.py`, `dev/canon.py`, `dev/accept.py`, `dev/worktree.py`, `dev/verify.py`, `dev/loop.py` | spec loader, ledger, worktree and commits, independent verifier, loop state machine, caps, T1..T8, compaction | U-loop-1..6, U-ledger-2, I-loop-3, I-verify-2, S-tamper-1, I-preflight-2, I-hold-1, I-crash-1, I-env-1 |
+| 7 | order 7 | `dev/record.py`, `tests/dev/fixtures/` | `arail.dev-task/v1`, integers-only digest, golden fixture from 3DEval's `digestOfJson`, legend coverage | R-digest-1, legend coverage |
+| 8 | order 8 | `dev/cli.py`, `dev/runner.py`, `dev/report.py`, `arailctl`, `docs/cli.md` | verbs, preflight, exit codes | CLI tests |
+| 9 | order 9 | `bench/dev/tasks.yaml`, `dev/bench.py` | fixture, runner, validity check; run probe and bench on the stand-in | bench unit tests; opt-in live test |
+| 10 | order 10 | `docs/dev-agent.md`, `sprints/BACKLOG.md` | docs, BACKLOG entries SF1 to SF10 | n/a |
 
 ## Execution
 
-(filled in per step as it lands)
+Commits in order (all end with the `Co-Authored-By` line; the first is this log's skeleton):
+
+| Commit | What |
+|---|---|
+| `42d80671` | BUILD_LOG skeleton |
+| `de0f2156` | step 1: `ModelRouter.chat` and both backend `chat`s |
+| `3c448aa7` | step 1 and 2: slots, `RouterProvider`, `FakeProvider`, codec |
+| `61088b41` | step 2: `dev probe`, teaching legend |
+| `cf57dc88` | step 3: policy, allowlists, `sandbox-exec` boundary, with the security tests |
+| `b5d6ff7b` | step 4: tools |
+| `fe2a9ee6` | step 5: spec loader, ledger, `canon` |
+| `ea64dc5a` | step 6: worktree, commits, verifier |
+| `1b7b5174` | step 5: the loop |
+| `30097031` | step 7: task record, legend coverage |
+| `b94fbbe0` | step 8: `arailctl dev`, report, `docs/cli.md` |
+| `71b950d0` | fix: sandbox denies secret contents, not stat; `.env.example` readable |
+| `2a77c7bd` | fix: T2 "diff unchanged" from iteration 2 |
+| `cd0117ee` | step 9: bench fixture and runner |
+| `48e5cb42` | R-digest-1 golden fixture |
+| `60812917` | BACKLOG SF1 to SF10 |
+| `ceb82b83` | step 10: `docs/dev-agent.md`, opt-in live test |
+| `c7fe754a` | tests for `dev verify` and `dev continue` |
+| `27443f23`, `c4a3f6c0` | fixes: long-context probe (see "What the bench measurement taught") |
+| `7d2f02c7` | live test reads the real dev data dir |
+| (this commit) | BUILD_LOG, evidence, docs touch-ups |
+
+### Step notes (deltas from plan)
+
+1. **Router chat.** As specified. `chat()` runs the airgap check itself (`from_backend` routers skip the one in `__init__`),
+   then hold gate, one trace record (`attrs` carries path, tool mode, input-token source, finish reason, model digest),
+   cost tracker with the reported input count. Ollama's digest comes from `/api/tags`; an OpenAI-compatible server has none,
+   so its digest is a labelled `derived:` hash of its `/models` entry. `complete()` is untouched.
+2. **Providers, slots, codec.** Native-mode wrong-case tool names are errors; only text mode repairs a unique case-insensitive match (counted).
+3. **Probe.** Ran live on the stand-in (below). Text mode is run only when native misses 20 of 20.
+4. **Sandbox and policy.** Security tests were written first and run real processes under the real profile. Two profile
+   fixes came from the first bench validity run: `deny file-read*` on `.env*` made pytest's directory scan crash (it stats
+   every entry), so denies are `file-read-data` only, and `.env.example`/`.sample`/`.template` are readable. In this
+   sandbox dialect an `allow file-read*` does not override an earlier `deny file-read-data`; the allows are written as `file-read-data` too.
+5. **Tools.** `search` is a Python regex scan, not ripgrep (see deviations). The Python post-edit syntax check uses `ast.parse`
+   (no `py_compile`, which would write `__pycache__` into the worktree).
+6. **Loop, worktree, verifier.** Verifier runs as `python -m arail.dev.verify` with a request file, fresh detached worktree,
+   same sandbox. The loop's own `git` commands run outside the sandbox (trusted code), with hooks disabled.
+7. **Record.** `pinned` is integers and strings only; `receipt_digest` equals 3DEval's `digestOfJson` on the golden fixture
+   (generated from `qukaizen-3d-eval` `36ae49249e0b`, `src/util/digest.ts`, by `git show` from a `git clone --shared` into scratch;
+   nothing in this repo reads that repo at runtime). A float and 2^53 are refused by both.
+8. **CLI.** Goal form, `run`, `continue`, `probe`, `status`, `report`, `verify`, `bench`; `queue` and `budget` exit 2.
+9. **Bench.** Fixture generated from the sibling repos by `git clone --shared` into scratch (read-only). Validity check ran
+   first on this machine (below). Probe and bench results are below.
+10. **Docs, BACKLOG.** `docs/dev-agent.md`; BACKLOG SF1 to SF10.
+
+## Results on the stand-in (`gemma-4-26b-a4b`, Ollama, local)
+
+Raw output: `sprints/2026-12-01-software-factory/evidence/s1-build/` (committed copies) and, on this machine,
+`lab/data/dev/bench.jsonl`, `lab/data/dev/probes.jsonl`, `lab/data/dev/ledger.jsonl`, `lab/data/dev/tasks/<id>/record.json`
+(git-ignored). Numbers are exactly what the tool printed; the legend that goes with each is in the tool output.
+
+### `arailctl dev probe`
+
+Final probe, after the probe fix below, slot `usable_context: 32768` (`evidence/s1-build/probe-fixed.txt`):
+
+```
+dev probe: gemma-4-26b-a4b (ollama_native, http://127.0.0.1:11434/v1)
+model digest: 23686e1fe3248deb4fc19071e07bb151464979cbfc3501414f3ad7fd1ac6e0f4
+native: PASS  valid calls 20 of 20, turns 21, name repairs 0, 7.3 s
+tool mode chosen: native
+long context: found the planted fact; target 24576 tokens, server reported 23946
+measured usable context: at least 23946 tokens (declared 32768)
+probe digest: sha256:72533c66a9ddc90e419f23a42b99857713daf88d56eb821128807dfb92a964ee
+```
+
+The first probe (`probe-ctx32768.txt`, before the fix) said "target 24576 tokens, server reported 16387, at least 16387".
+
+### `arailctl dev bench --runs 3` (validity check, then 18 loop runs)
+
+Validity on this machine: 6 of 7 valid. `arail-doctor` is **invalid**: its acceptance test binds and connects a loopback
+HTTP server and the sandbox denies all network (kept; reported as invalid, not failed; BACKLOG SF7, feedback item 2).
+`pa-config` needed a copy-on-write `node_modules` (`link_mode: clone`) because vitest writes into it.
+
+Run 1 (bench id `20261202T020923Z`, probe as first stored, T4 line at 12,290 tokens). Stop point per run:
+
+| Task | Runs 1 / 2 / 3 | Passed in | Prompt tokens (sum) | Output tokens | Wall s |
+|---|---|---|---|---|---|
+| pa-config | PASS / PASS / PASS | 3 of 3 | 96,962 | 5,299 | 92 |
+| 3de-queuellm | T4 / T4 / T4 | 0 of 3 | 241,807 | 1,329 | 102 |
+| arail-nav | PASS / PASS / PASS | 3 of 3 | 139,814 | 1,839 | 53 |
+| ddac-manifest | T2 / T4 / T2 | 0 of 3 | 348,621 | 10,106 | 173 |
+| buddy-cli | T2 / T4 / T4 | 0 of 3 | 227,500 | 3,948 | 96 |
+| site-board | T1 / T4 / T4 | 0 of 3 | 341,579 | 2,955 | 335 |
+| arail-doctor | invalid | n/a | | | |
+
+Tool line: `tasks passed 2 of 7 (6 valid, 1 invalid); S1 win bar 3; false passes 0; runs 18 of 18; wall 938008 ms`. Stops: 6 PASS, 8 T4, 3 T2, 1 T1.
+
+Run 2 (bench id `20261202T023107Z`, after the probe fix, T4 line at 17,959 tokens; the only change between the runs):
+
+| Task | Runs 1 / 2 / 3 | Passed in | Prompt tokens (sum) | Output tokens | Wall s |
+|---|---|---|---|---|---|
+| pa-config | PASS / T2 / PASS | 2 of 3 | 162,616 | 4,168 | 83 |
+| 3de-queuellm | T4 / T2 / T4 | 0 of 3 | 429,352 | 4,093 | 157 |
+| arail-nav | PASS / T2 / PASS | 2 of 3 | 160,644 | 4,293 | 80 |
+| ddac-manifest | T2 / PASS / T2 | 1 of 3 | 259,350 | 12,101 | 190 |
+| buddy-cli | T2 / T6 / T2 | 0 of 3 | 291,988 | 8,548 | 164 |
+| site-board | T2 / T2 / T1 | 0 of 3 | 591,826 | 4,678 | 263 |
+| arail-doctor | invalid | n/a | | | |
+
+Tool line: `tasks passed 2 of 7 (6 valid, 1 invalid); S1 win bar 3; false passes 0; runs 18 of 18; wall 1023094 ms`. Stops: 5 PASS, 9 T2, 2 T4, 1 T6, 1 T1.
+
+Reading, limited to what the legend prints: n = 7, each task 14 points, noise at least one task. Both benches
+give 2 tasks counted as passed (2 of 3 runs) against the S1 win bar of 3, with 0 false passes. The task set that
+passes moved between runs (ddac-manifest passed once in run 2; pa-config and arail-nav each lost a run), which is the
+run-to-run noise the legend warns about. Total bench wall time about 33 minutes for both (cap 90). No bench was partial.
+
+### What the bench measurement taught (a bug of mine, found by measuring)
+
+The first probe sized its long-context prompt at 3.5 characters per token; this filler is about 2.7. The prompt
+overflowed `num_ctx` 32768, Ollama cut it to about half (measured directly on `/api/chat`: `num_ctx` 65536 gave
+39,076 and 65,061 tokens for prompts that fit, and 32,771 for two that overflowed; `num_ctx` 32768 gave 16,387), and the probe
+stored 16,387 as the measured window. The loop uses the measured window for trigger T4 (75%), so run 1 had T4 at 12,290
+tokens: 8 of its 12 non-passing runs stopped on T4. The probe was fixed (first guess 2.5, the second call uses the
+server's own density, a count that stops growing with the prompt is reported as a cut prompt with no window measured) and
+run 2 repeated the bench. The spec said "once"; I report run 1 as run, with this cause, and run 2 as the corrected one.
+Both are local and free.
 
 ## Deviations from ARCHITECTURE.md
 
-(none yet)
+1. **`search` is a Python regex scan, not ripgrep.** Same limits (50 hits, 8,000 characters), same deny globs, no extra dependency.
+2. **Acceptance has an `env` field** (keys `PYTHONPATH`, `CI`, `NO_COLOR`, `PYTHONDONTWRITEBYTECODE`, `TZ` only; `PYTHONPATH` entries must be relative). The spec's table lists no env, but the benchmark's commands carry `PYTHONPATH=src`. The CLI accepts `--accept "PYTHONPATH=src python -m pytest ..."`.
+3. **A bare `python` in argv resolves to the repo's configured interpreter** (`tools.python` in `repos.yaml`), else the interpreter running `dev`.
+4. **The repo allowlist defaults to this checkout when `lab/data/dev/repos.yaml` is absent** (spec: the file holds one entry). `qukaizen-pipeline` is still refused by code (BACKLOG SF9).
+5. **T2 "diff unchanged" is evaluated from iteration 2** (it compares an iteration with the previous one). My first reading ended a task whose first iteration only read files; a live run showed it.
+6. **Text mode is probed only when native misses 20 of 20**, and the name repair exists in text mode only. The spec's "native, then text" and F2 are ambiguous on both.
+7. **T6** fires at the second consecutive empty reply (after the one re-prompt), which also ends the iteration; the loop still runs ACCEPT first, so a model that stops talking after solving the task is still passed on the command, not the claim.
+8. **T4** is two-step: the first turn over 75% of the usable context switches compaction to its aggressive form (older iterations become one-line summaries); a second turn over the line is T4. Usable context is the smaller of the declared and the probe-measured window, and the probe measures at 75% of the declared window, so T4 sits at 56% of a declared window when the probe's fact is found (feedback item 1).
+9. **PLAN is one turn with no tools** (the spec says "read-only"); the plan text is kept in the record's environment block.
+10. **A cap can be exceeded by one acceptance run.** When the turn or wall cap ends ACT, ACCEPT still runs once, so a task that finished in time is not lost.
+11. **The sandbox denies reading file contents, not stat or listing, in the workspace**, and `.env.example`/`.sample`/`.template`/`.dist` are readable. The deny globs for the tools (path policy) are exactly the spec's list, so the model cannot read `.env.example` through a tool.
+12. **Post-edit syntax check:** Python by parsing, JSON by loading, JavaScript by `node --check` in the sandbox, no check for TypeScript.
+13. **`config/dev-slots.yaml` is committed empty; the stand-in is configured in the git-ignored `lab/data/dev/slots.yaml`** (not committed). The slot loader refuses non-loopback endpoints as well as frontier and cloud.
+14. **Extra verbs' exit codes:** `dev queue` and `dev budget` exit 2 in S1.
+15. **Worker prompt:** my own condensed builder-persona text (plan first, smallest diff, never edit tests, "Architect feedback required" stop). Hashed as `prompts_digest`.
 
 ## Architect feedback required
 
-(none yet)
+None of these blocks S1 or was worked around by redesign; each is a place the spec left a gap or the measurement disagrees with it.
+
+1. **Compaction cannot relieve growth inside one iteration, and T4 is defined on a measured lower bound.** ARCHITECTURE section 5 compacts older iterations; section 6 fires T4 at 75% of "probed `usable_context`" after compaction. In the benches 10 of 25 non-passing outcomes ended on T4 (8 in run 1 with the bad 12,290 line, 2 in run 2 at 17,959), mostly on `3de-queuellm`, within the first iteration, where there is nothing older to compact. The probe's long-context call tests 75% of the declared window, so "75% of what was probed" is 56% of the declared window. Decision needed: stub older tool results inside the current iteration too (keep the last two results whole), and/or define T4 against the declared window once the probe's fact is found. I did neither.
+2. **`arail-doctor` needs loopback sockets and the sandbox allows none.** The bench is 6 valid tasks, so "3 of 7" is really "3 of 6 valid" here. Options: allow loopback-only sockets for acceptance runs with the portal and Ollama ports denied (weakens "no network"), or replace the task (BACKLOG SF7).
+3. **T1 makes the 6-iteration cap unreachable by acceptance failures in S1** (a task that keeps failing ends at iteration 3, usually 2, on T1 or T2). The caps look designed for S2's per-tier counting (BACKLOG SF8).
+4. **Win condition 1 is stated over 7 tasks and "a task counts as passed at 2 of 3"** (decision 14); the run-to-run swing seen here (a task moving between 3 of 3 and 2 of 3, another passing once) is the size of the gap to the bar (2 vs 3). The spec's own "noise at least one task" applies. Not a defect; a reminder that these two runs do not decide the bar either way.
+5. **Ollama's overflow behaviour** (a prompt over `num_ctx` is cut to about half, silently) is an inference-layer hazard for any consumer, not only `dev`. `dev` now detects it in the probe only; the loop trusts `prompt_eval_count`, which would show the cut count (BACKLOG SF6).
 
 ## Final state
 
-(filled in at the end)
+* **Commits:** see the table above; 22 on this branch since the plan gate, none pushed, no PR.
+* **Tests** (venv `~/ProJects/qukaizen-arail/.venv/bin/python`, which exists only in the main checkout; this worktree has none; `conftest.py` forces this checkout's `src` onto the path):
+  * `python -m pytest tests/dev tests/router -q -p no:cacheprovider`: **335 passed, 1 skipped** (the skip is the opt-in live test).
+  * `ARAIL_DEV_LIVE=1 python -m pytest tests/dev/test_live.py -q -p no:cacheprovider`: **1 passed** (one toy task, real model, verdict recorded).
+  * `tests/dev`: 164 tests; `tests/router/test_chat_path.py`: 12 tests.
+  * Wider area run (CLI, deep probe, picker, egress docs, install hints, status, mastra, agent trace, registry, router, dev): 775 passed, 20 skipped, **7 failed**: six in `tests/test_deep_verdict_cli.py` and one in `tests/test_mastra_qa.py`. The same seven fail identically on `f763c684` (run in a temporary detached worktree, removed afterwards); they depend on this machine's installed `aerollm-api` and on mastra not being installed. Not caused by this build.
+  * The full suite (about 7,000 tests) was started and stopped at about 2% after 3 minutes; it was not run to completion.
+* **Size** (`src/arail/dev`, 3,646 lines): the loop proper, per owner decision 15 (`loop.py` 455 plus `tools.py` 394), is 849 lines against the 1,200-line trigger. Provider, probe, slots and codec 608; sandbox and policy 434; record, verifier, worktree, accept and canon about 525; bench 304 (estimates were 250, 200, 250, 200; the Pi trigger counts none of these).
+* **Hard rules kept:** no `claude`, cloud or provider call (nothing in `src/arail/dev` can reach one; the loader refuses them); only local Ollama was called, for `dev probe`, the bench and the live test; `qukaizen-pipeline` never read; `lab/data/secrets.env` and `.env` files never read; no push or merge by the agent or by me; the main checkout untouched (its `.venv` interpreter was run, and its object store was read through `git clone --shared` into scratch, as the bench is specified to do).
+* **Not verified:** a model other than the stand-in (A3); any non-macOS host; `sandbox-exec` on a macOS other than Darwin 27.2.0; the owner's code model; 3DEval ingest (S2); `claude -p` fields (A6, nothing calls it); the full test suite; Ollama's parallelism setting (read nowhere); how a 14-day real-use task behaves (win condition 4).
