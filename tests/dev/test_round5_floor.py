@@ -133,3 +133,21 @@ def test_a_normal_pytest_argv_draws_no_summary_warning(tmp_path):
     e = H.make_env(tmp_path)
     assert not [w for w in spec_with(e, PY + ["tests/test_calc.py"]).warnings if "summary" in w]
     assert not [w for w in spec_with(e, ["python", "-m", "pytest", "-k", "quick", "tests/test_calc.py"]).warnings if "summary" in w]
+
+
+# ---- R5-I4: the bench reports every acceptance command's floor, worst first --------------------------------------------------------------
+
+def _res(verifier=None, final=()):
+    from types import SimpleNamespace as NS
+    return NS(outcome=NS(verifier=verifier, final=[NS(count_floor=c, floor_reason=w) for c, w in final]))
+
+
+def test_the_bench_floor_is_the_worst_of_all_commands_not_the_first():
+    from arail.dev import bench
+    v = {"count_floor": {"a": "ok", "b": "not checked (not a test runner)", "c": "failed"}, "floor_reason": {"c": "why c"}}
+    assert bench._floor_of(_res(v)) == "failed" and bench._floor_reason(_res(v)) == "why c"
+    v = {"count_floor": {"a": "ok", "b": "not checked (x)"}, "floor_reason": {}}
+    assert bench._floor_of(_res(v)) == "not checked (x)"
+    assert bench._floor_of(_res({"count_floor": {"a": "ok", "b": "ok"}})) == "ok"
+    assert bench._floor_of(_res(None, [("ok", ""), ("n/a (exit 1)", "")])) == "n/a (exit 1)"
+    assert bench._floor_of(_res(None, [])) == "not run"

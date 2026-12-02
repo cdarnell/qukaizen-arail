@@ -333,14 +333,27 @@ def run_bench(*, ready: runner.Ready, runs: int = 3, only: Optional[list] = None
     return {"summary": summary, "tasks": task_lines, "invalid": invalid, "bench_id": bench_id}
 
 
+_FLOOR_RANK = ("failed", "n/a", "not checked", "ok")        # worst first: a multi-command task reports its weakest floor (review R5-I4)
+
+
+def _floors(res: Any) -> list[tuple[str, str]]:
+    ver = res.outcome.verifier or {}
+    if ver.get("count_floor"):
+        reasons = ver.get("floor_reason") or {}
+        return [(v, reasons.get(k, "")) for k, v in ver["count_floor"].items()]
+    return [(r.count_floor, r.floor_reason) for r in (res.outcome.final or []) if r.count_floor]
+
+
 def _floor_of(res: Any) -> str:
-    return next(iter((((res.outcome.verifier or {}).get("count_floor")) or {}).values()), "") or (
-        res.outcome.final[0].count_floor if res.outcome.final else "") or "not run"
+    got = _floors(res)
+    if not got:
+        return "not run"
+    return min(got, key=lambda g: next((n for n, p in enumerate(_FLOOR_RANK) if g[0].startswith(p)), len(_FLOOR_RANK)))[0]
 
 
 def _floor_reason(res: Any) -> str:
-    return next(iter((((res.outcome.verifier or {}).get("floor_reason")) or {}).values()), "") or (
-        res.outcome.final[0].floor_reason if res.outcome.final else "")
+    want = _floor_of(res)
+    return next((w for c, w in _floors(res) if c == want and w), "")
 
 
 def format_bench(res: dict) -> list[str]:
