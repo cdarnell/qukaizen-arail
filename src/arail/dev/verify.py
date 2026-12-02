@@ -14,7 +14,7 @@ and it names them as ``ignored_test_tree``. Verdicts:
             installed module, the task worktree has no uncommitted changes, and the count floor holds (below);
 * ``FAIL``  the head commit is not the branch tip, a protected file differs from base (tampering), an added file shadows a
             standard-library or installed module (R3-B1), a file the verdict tree would take is a compiled module, a native
-            extension, an archive or any binary (QA-H2: it is loaded without source), the task tree is dirty, or the count floor fails;
+            extension, an archive or any binary (QA-H2: it is loaded without source), a symlink or a gitlink (QA2-M8), the task tree is dirty, or the count floor fails;
 * ``FLAKY`` the loop saw exit 0 and the rerun did not (any disagreement), or the rerun could not run.
 
 The count floor (review R4-B1): the verifier runs the acceptance commands on a fresh checkout of ``base`` itself (it does not read the
@@ -109,9 +109,10 @@ def verify(req: dict) -> dict:
              and not policy.matches_any(protected, p)]
     res["changed_non_source"] = sorted(p for _, p in apply if not p.endswith(SOURCE_EXTENSIONS))
     res["compiled"] = []                                                                  # QA-H2: loadable without source, or binary
+    head_modes = worktree.modes(repo, req["head"], [p for st, p in apply if st != "D"])
     for st, p in apply:
         if st != "D":
-            why = compiled_reason(p, worktree.blob_bytes(repo, req["head"], p))
+            why = compiled_reason(p, worktree.blob_bytes(repo, req["head"], p), head_modes.get(p))
             if why:
                 res["compiled"].append({"path": p, "reason": why})
     if res["compiled"]:

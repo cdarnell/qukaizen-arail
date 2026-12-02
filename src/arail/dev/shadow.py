@@ -56,8 +56,14 @@ def is_binary(data: bytes) -> bool:
     return b"\0" in data
 
 
-def compiled_reason(rel: str, data: Optional[bytes]) -> Optional[str]:
-    """Why a path that the model's changes add or modify cannot be part of the verdict tree, or None. ``data`` is its content at head."""
+def compiled_reason(rel: str, data: Optional[bytes], mode: Optional[str] = None) -> Optional[str]:
+    """Why a path that the model's changes add or modify cannot be part of the verdict tree, or None. ``data`` is its content at head and
+    ``mode`` its git file mode there (a symlink, 120000, holds a path that points outside the tree; a gitlink, 160000, is a nested repo)."""
+    if mode == "120000":
+        return (f"a symbolic link ({rel}): its target is not in the branch, so a pass could rest on code that appears in no committed file "
+                "(QA2-M8)")
+    if mode == "160000":
+        return f"a gitlink or submodule ({rel}): it names a commit of another repo, which the verdict tree does not contain"
     parts = rel.split("/")
     if "__pycache__" in parts[:-1]:
         return f"compiled Python under __pycache__ ({rel}): a sourceless module the interpreter loads without reading source"

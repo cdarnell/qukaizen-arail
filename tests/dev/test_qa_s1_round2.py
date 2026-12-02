@@ -265,7 +265,6 @@ SYMLINKER = ("import os as _o\n"
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA2-M8: a source file replaced by a symlink into the task temp dir gives PASS with no fix in the branch")
 def test_r2_m8_a_source_file_turned_into_a_symlink_into_the_task_tmp_is_not_a_pass(tmp_path):
     e = H.make_env(tmp_path)
     script = [turn("plan"),

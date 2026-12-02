@@ -42,6 +42,19 @@ def blob_bytes(repo: Path, rev: str, path: str) -> Optional[bytes]:
     return r.stdout if r.returncode == 0 else None
 
 
+def modes(repo: Path, rev: str, paths: list[str]) -> dict[str, str]:
+    """The git file mode of each of ``paths`` at ``rev`` (``100644``, ``100755``, ``120000`` symlink, ``160000`` gitlink); a path absent at
+    ``rev`` is left out. One ``git ls-tree`` per 200 paths."""
+    out: dict[str, str] = {}
+    for i in range(0, len(paths), 200):
+        r = git(repo, "ls-tree", "-z", rev, "--", *paths[i:i + 200])
+        for rec in r.stdout.split("\0"):
+            meta, _, name = rec.partition("\t")
+            if name and meta:
+                out[name] = meta.split()[0]
+    return out
+
+
 def default_workdir(repo: RepoEntry) -> Path:
     env = os.getenv("ARAIL_DEV_WORKDIR")
     return Path(env) if env else repo.path.parent / f"{repo.name}-dev-wt"

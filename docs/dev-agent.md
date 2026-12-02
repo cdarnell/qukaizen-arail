@@ -124,16 +124,18 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
   lists them as `ignored_test_tree` (also in the record). So a shadowing `tests/calc.py`, an edited `tests/helpers.py` or a
   plugin under `tests/` cannot decide a PASS, and a real fix plus a new `tests/test_new.py` is still `PASS`. `PASS` needs the
   loop and the verifier both at exit 0, protected files byte-identical to base, no shadowing file, and a clean task tree.
-  Tampering, shadowing and a compiled or binary file in the change are `FAIL`; any disagreement is `FLAKY`; a verifier that cannot answer is never `PASS`.
+  Tampering, shadowing and a compiled or binary file, a symlink or a gitlink in the change are `FAIL`; any disagreement is `FLAKY`; a verifier that cannot answer is never `PASS`.
 * **What a PASS proves.** The acceptance commands exit 0 on a fresh checkout of the base commit plus the model's changes
   outside the test tree, the protected files, and the denied files. The protected files are byte-identical to base. No new
   file shadows the runner or a module on the checked import path by name, and no file the verdict tree takes is a compiled
   Python module (`.pyc`, `.pyo`, anything under `__pycache__`), a native extension or library (`.so`, `.pyd`, `.dylib`,
   `.dll`, `.node`, `.wasm`), an archive an interpreter can import from (`.zip`, `.egg`, `.whl`), or any file with a NUL byte,
   at any depth: those load without source, and code the model runs can write them (QA-H2). This is a rule on what a file is,
-  not a list at one path. It does not cover a text file that names a module in a way this check cannot read (a `.pth` or a
-  `pythonpath` ini key is a protected-file question), a symlink's target, or a binary under the test tree, which the verdict
-  tree never takes (the verifier names it as `ignored_test_tree`). For pytest, `node --test` and vitest, the runner reported
+  not a list at one path. A file that is a **symlink** (git mode 120000) or a **gitlink** (160000) among the added or modified
+  paths is refused the same way, whatever it points at (QA2-M8: a link into the task's temp dir gave a PASS with no fix in the
+  branch), and the verifier runs after the task's temp dir has been emptied. It does not cover a text file that names a module
+  in a way this check cannot read (a `.pth` or a `pythonpath` ini key is a protected-file question), or a binary under the test
+  tree, which the verdict tree never takes (the verifier names it as `ignored_test_tree`). For pytest, `node --test` and vitest, the runner reported
   at least as many passed tests as the base commit had tests, and none failed.
 
   **What a PASS does not prove.** That the change is right beyond the inputs the tests use: a source edit can hardcode

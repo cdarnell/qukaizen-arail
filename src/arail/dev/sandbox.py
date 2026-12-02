@@ -326,6 +326,15 @@ class TaskSandbox:
         return run_sandboxed(resolve_argv(argv, self.tools), cwd=cwd or self.worktree, profile_text=self.profile_text,
                              env=env, timeout_s=timeout_s, out_dir=self.private)
 
+    def reset_tmp(self) -> None:
+        """Empty the task's temp dir. The loop calls it before the verifier runs, so nothing the task's code left in ``$TMPDIR`` (QA2-M8:
+        a file a symlink in the branch pointed at) can feed the verifier's run."""
+        for child in self.tmp.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                child.unlink(missing_ok=True)
+
     def close(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
         shutil.rmtree(self.private, ignore_errors=True)

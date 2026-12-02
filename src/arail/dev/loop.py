@@ -527,6 +527,7 @@ class Loop:
                "workspace": str(j.workspace), "allowed_repos": [str(p) for p in j.allowed_repos], "tools": j.sandbox.tools,
                "links": j.wt.links}
         self.say("verifying on a fresh worktree ...")
+        j.sandbox.reset_tmp()                                    # QA2-M8: the verifier must not be able to read what the task left in its temp dir
         v = (j.verify_fn or default_verify)(req, j.state_dir)
         o.verifier = v
         o.protected_digest_head = v.get("protected_digest_head") or o.protected_digest_head
