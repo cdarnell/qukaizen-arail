@@ -6,10 +6,12 @@ verifier all run under a generated profile:
 
 * no network at all (``deny network*``), which includes the local Ollama socket;
 * writes only inside the task worktree (minus ``.git``) and a per-task temp dir;
-* no reads of the workspace folder except the worktree and the allowlisted repos, nor of
+* no reads of file contents in the workspace folder except the worktree and the allowlisted repos (a
+  ``stat`` still works, because pytest and git stat every entry of a directory), nor of
   ``~/.ssh``, ``~/.aws``, ``~/.config/gh``, ``~/Library/Keychains``, ``~/.gnupg``, ``~/.claude``;
   secret-shaped files (``.env*``, ``secrets.env``, ``*.pem``, ``*.key``, ``id_*``, ``portal*.token``)
-  and ``lab/data`` are denied inside the allowed trees; ``qukaizen-pipeline`` is denied last.
+  and ``lab/data`` are denied inside the allowed trees (``.env.example`` and its sibling templates are
+  readable: they are committed, and tests read them); ``qukaizen-pipeline`` is denied last.
 
 The loop's own ``git commit`` runs outside the sandbox: the loop is trusted code, the model's
 processes are not. ``sandbox-exec`` is deprecated by Apple (assumption A4) and macOS only; without
@@ -38,6 +40,7 @@ HOME_DENY = (".ssh", ".aws", ".config/gh", "Library/Keychains", ".gnupg", ".clau
 SECRET_REGEXES = ("(.*/)?[.]env[^/]*$", "(.*/)?secrets[.]env$", "(.*/)?[^/]*[.]pem$", "(.*/)?[^/]*[.]key$",
                   "(.*/)?id_[^/]*$", "(.*/)?portal[^/]*[.]token$")
 TOOLCHAIN_DIRS = (".venv", "node_modules")
+TEMPLATE_ENV = "(.*/)?[.]env[.](example|sample|template|dist)$"      # committed templates, not secrets
 
 TEMPLATE = """(version 1)
 (allow default)
@@ -45,14 +48,14 @@ TEMPLATE = """(version 1)
 (deny file-write*)
 (allow file-write* (subpath "{WORKTREE}") (subpath "{TMP}") (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd") (regex #"^/dev/ttys[0-9]+$"))
 (deny file-write* (subpath "{WORKTREE}/.git"))
-(deny file-read* (subpath "{WORKSPACE}"))
-(allow file-read-metadata (subpath "{WORKSPACE}"))
-(allow file-read* (subpath "{WORKTREE}") {ALLOWED_READS})
-(deny file-read* {SECRET_RULES})
-(allow file-read* {TOOLCHAIN_RULES})
-(deny file-read* {LAB_DATA_RULES})
-(deny file-read* {HOME_RULES})
-(deny file-read* (subpath "{WORKSPACE}/{PIPELINE}"))
+(deny file-read-data (subpath "{WORKSPACE}"))
+(allow file-read-data (subpath "{WORKTREE}") {ALLOWED_READS})
+(deny file-read-data {SECRET_RULES})
+(allow file-read-data {TEMPLATE_RULES})
+(allow file-read-data {TOOLCHAIN_RULES})
+(deny file-read-data {LAB_DATA_RULES})
+(deny file-read-data {HOME_RULES})
+(deny file-read-data (subpath "{WORKSPACE}/{PIPELINE}"))
 """
 
 
@@ -89,13 +92,14 @@ def render_profile(*, worktree: Path, tmp: Path, workspace: Path, allowed_repos:
     trees = [wt, *repos]
     sub = lambda p: f'(subpath "{_q(p)}")'  # noqa: E731
     secret = " ".join(f'(regex #"^{_re_path(t)}/{r}")' for t in trees for r in SECRET_REGEXES)
+    templates = " ".join(f'(regex #"^{_re_path(t)}/{TEMPLATE_ENV}")' for t in trees)
     toolchain = " ".join(sub(t / d) for t in repos for d in TOOLCHAIN_DIRS)
     lab = " ".join(sub(t / "lab" / "data") for t in trees)
     homes = " ".join(sub(home / h) for h in HOME_DENY)
     return TEMPLATE.format(
         WORKTREE=_q(wt), TMP=_q(tmpd), WORKSPACE=_q(ws), PIPELINE=PIPELINE_NAME,
         ALLOWED_READS=" ".join(sub(r) for r in repos),
-        SECRET_RULES=secret, TOOLCHAIN_RULES=toolchain or '(literal "/")', LAB_DATA_RULES=lab, HOME_RULES=homes)
+        SECRET_RULES=secret, TEMPLATE_RULES=templates, TOOLCHAIN_RULES=toolchain or '(literal "/")', LAB_DATA_RULES=lab, HOME_RULES=homes)
 
 
 @dataclass

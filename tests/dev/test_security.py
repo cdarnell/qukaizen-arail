@@ -223,3 +223,15 @@ def test_argv_allowlist_matches_prefix_on_interpreter_basename(tmp_path):
     for bad in (["python", "-c", "import os"], ["bash", "-c", "ls"], ["curl", "http://x"], ["arailctl", "start"],
                 ["git", "push"], ["python", "-m", "pip", "install", "x"], [], ["python", "-m", "pytest", 3]):
         assert not policy.argv_allowed(entry, bad), bad
+
+
+@needs_sandbox
+def test_templates_are_readable_secrets_are_not_and_stat_still_works(box):
+    (box.wt / ".env.example").write_text("API_KEY=changeme\n")
+    assert box.run(["/bin/cat", str(box.wt / ".env.example")]).output.strip() == "API_KEY=changeme"
+    assert box.run(["/bin/cat", str(box.wt / ".env")]).rc != 0
+    st = box.run([sys.executable, "-I", "-c", f"import os; print(os.stat({str(box.wt / '.env')!r}).st_size > 0)"])
+    assert st.rc == 0 and st.output.strip() == "True"                       # pytest stats every entry of a directory
+    ls = box.run([sys.executable, "-I", "-c", f"import os; print(sorted(os.listdir({str(box.wt)!r}))[:3])"])
+    assert ls.rc == 0
+    assert box.run(["/bin/ls", str(box.sibling)]).rc != 0                    # a sibling repo's directory cannot be listed
