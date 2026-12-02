@@ -213,12 +213,12 @@ directory the profile does not make writable. The text that ran is kept as `sand
   child's process group and then sweeps `ps -E` for every process that still carries the run's token
   (`ARAIL_DEV_RUN_TOKEN` **in its environment**: a process that only has the word in its argv is never touched), kills
   each hit with its process group, and repeats until 3 scans in a row find none or 3 s pass, so a grandchild that called
-  `setsid` or was re-parented to launchd does not outlive the run (QA2-M6). `ps` cannot read the environment of a
-  process that forks without exec every few milliseconds, so the sweep also kills an orphan of yours, in a process group born
-  after the run's child, whose command line `ps` shows only as `(name)` (QA3-L1; the one kill that rests on circumstance
-  and not on the token). The survivor count a run reports is the last scan that still saw a hit, not proof that none is
-  left. **Not covered:** a process that execs with an empty environment and detaches has no token and survives, and a
-  forker that `ps` lists with a readable command line but faster than a scan may too (BACKLOG SF24). The harm is bounded
+  `setsid` or was re-parented to launchd does not outlive the run (QA2-M6). The token is the only ground
+  for a kill: the sweep never guesses, so it cannot kill a process of yours that is not the task's. The survivor count a run
+  reports is the last scan that still saw a hit, not proof that none is left. **Not covered:** a process that execs with an
+  empty environment and detaches has no token and survives; so does a detached process that forks without exec every few
+  milliseconds, because `ps` shows it only as `(name)` with no environment (QA3-L1); a forker that `ps` lists readably but
+  faster than a scan may too (BACKLOG SF24). The harm is bounded
   by what is checked afterwards, not by the kill: the verdict is computed from git objects committed before any late
   write, the record keeps that head commit, and a write that lands after hand-back, to a tracked path, an untracked path
   **or a git-ignored path**, makes `dev verify` say FAIL and `dev continue` refuse until you look.

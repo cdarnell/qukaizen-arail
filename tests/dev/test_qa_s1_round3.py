@@ -184,6 +184,9 @@ if os.fork() == 0:
 
 
 @needs_sandbox
+@pytest.mark.xfail(strict=True, reason="QA3-L1, documented residual (BACKLOG SF24): a detached process that forks a new pid every 10 ms "
+                   "is listed by `ps -E` with no environment, so the token sweep cannot find it. The sweep does not kill on "
+                   "circumstance (an orphan rule could kill an unrelated process of the owner's); a late write is found by is_clean")
 def test_r3_m6_a_pid_hopping_grandchild_with_its_token_intact_does_not_outlive_the_run(tmp_path):
     e, sb = _box(tmp_path)
     late = e.repo / "late-hop.txt"
