@@ -246,24 +246,33 @@ def repo_identity(path: object) -> dict:
         top = run("rev-parse", "--show-toplevel")
         wts = [ln[len("worktree "):] for ln in run("worktree", "list", "--porcelain").splitlines() if ln.startswith("worktree ")]
         remotes = [ln.split(None, 1)[1] for ln in run("config", "--get-regexp", r"^remote\..*\.(pushurl|url)$").splitlines() if " " in ln]
+        nested = [ln.split(None, 1)[1] for ln in run("config", "--get-regexp", r"^submodule\..*\.url$").splitlines() if " " in ln]
+        nested += [ln.split(None, 1)[1] for ln in run("config", "--file", ".gitmodules", "--get-regexp", r"^submodule\..*\.(url|path)$").splitlines()
+                   if " " in ln]
+        nested += [ln.split("\t", 1)[1] for ln in run("ls-files", "-s").splitlines() if ln.startswith("160000") and "\t" in ln]
     except (OSError, subprocess.SubprocessError) as exc:
         raise PolicyError("repo_unidentified", f"git could not identify {p}: {type(exc).__name__}") from exc
     return {"common_dir": str(Path(os.path.realpath(common))), "toplevel": str(Path(os.path.realpath(top))),
-            "worktrees": [str(Path(os.path.realpath(w))) for w in wts], "remotes": remotes}
+            "worktrees": [str(Path(os.path.realpath(w))) for w in wts], "remotes": remotes, "nested": nested}
 
 
 def refuse_pipeline_repo(path: object, declared_remote: str = "") -> None:
     """The vault gate by identity, after the by-name checks (QA-M4): refuse when the repo at ``path`` IS ``qukaizen-pipeline`` under another
     folder name. It looks at the checkout a linked worktree hangs off (the common git dir and every worktree path git lists) and at every
     remote URL in the repo's config. It fails closed: a path git cannot identify, or a declared ``remote`` that contradicts the repo's
-    own remotes, is refused. It never opens a file inside the repo: only ``git`` is asked.
+    own remotes, is refused, and so is a repo that has the pipeline as a submodule (QA2-L9: a gitlink path, a ``.gitmodules`` URL or path, or a
+    ``submodule.*.url`` in its config, read through ``git``). It never opens a file inside the repo: only ``git`` is asked.
 
-    Not covered: a pipeline checkout that was renamed, has no remote naming it, and is allowlisted only through a clone made by hand."""
+    Not covered: a pipeline checkout that was renamed, has no remote naming it, and is allowlisted only through a clone made by hand, or one
+    that sits in an allowlisted repo as a plain directory (not a submodule, not a repo of its own) under another name."""
     ident = repo_identity(path)
     hay = [ident["common_dir"], ident["toplevel"], *ident["worktrees"]]
     parts = [q.lower() for h in hay for q in Path(h).parts]
     if PIPELINE_NAME in parts or any(PIPELINE_NAME in r.lower() for r in ident["remotes"]):
         raise PolicyError("pipeline_refused", f"{PIPELINE_NAME} is never entered by the dev agent (the repo at {path} is a checkout or worktree of it)")
+    if any(PIPELINE_NAME in n.lower() for n in ident["nested"]):
+        raise PolicyError("pipeline_refused", f"{PIPELINE_NAME} is never entered by the dev agent (the repo at {path} has it as a submodule or "
+                          "nested repo: a gitlink, a submodule URL or path in .gitmodules, or the repo's own submodule config)")
     if declared_remote and ident["remotes"] and _norm_remote(declared_remote) not in {_norm_remote(r) for r in ident["remotes"]}:
         raise PolicyError("repo_unidentified", f"repos.yaml says the remote of {path} is {declared_remote!r} but git lists "
                           f"{sorted(set(ident['remotes']))}; the repo cannot be identified, so it is refused")

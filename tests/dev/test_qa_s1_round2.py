@@ -361,7 +361,6 @@ def test_r2_m4_a_clone_of_the_pipeline_under_another_name_is_refused(tmp_path):
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA2-L9: the pipeline as a submodule (under another path) of an allowlisted repo is loaded and readable")
 def test_r2_l9_the_pipeline_as_a_submodule_of_an_allowlisted_repo_is_not_readable(tmp_path):
     ws = Path(os.path.realpath(tmp_path)) / "ws"
     pipe = _pipeline(ws)
