@@ -38,7 +38,9 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | build (review asks) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | R5-A1 to A4 and I1 to I5 built, `edit_fail_reason` added; 654 passed, 1 skipped, 5 strict xfail; bench validity 7 of 7 |
 | test | qa | TEST_REPORT.md | FAIL, back to build | 2026-12-02 | 2026-12-02 | FAIL (`b29bb587`): QA-H1 the sandbox profile sits in the task's writable temp dir, so model-run code can rewrite it and later runs are unconfined; QA-H2 a sourceless `.pyc` or a C extension written by model-run code gives a false PASS (shadow guard only checks `.py`); 4 medium, 6 low; 15 strict xfails filed in `tests/dev/test_qa_s1.py`; full ARAIL suite 61 failed, none from this branch |
 | build (fix round 5, QA findings) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | QA-H1, H2, M1 to M4, L1, L3 to L6 fixed (profile passed inline, compiled or binary files in the verdict tree are a FAIL); QA-L2 left as a documented residual (SF21); SF20 to SF23 filed; 756 passed, 1 skipped, 6 xfailed; bench validity 7 of 7; real SIGINT not rerun; two QA tests rewritten by the builder, for QA to check |
-| test (round 2, narrow) | qa | TEST_REPORT.md | in progress | 2026-12-02 | — | — |
+| test (round 2, narrow) | qa | TEST_REPORT.md | FAIL, back to build | 2026-12-02 | 2026-12-02 | FAIL (`4e8f093b`): every round-1 fix holds, no new High, builder's test edits judged sound; four new Medium: QA2-M5 sandboxed code writes user preferences through cfprefsd, QA2-M6 a `setsid` grandchild survives the group kill, QA2-M7 sandboxed code can signal processes outside, QA2-M8 false PASS through a symlink to a file in the task temp dir (inside a documented gap); 5 low; 788 passed, 1 skipped, 14 xfailed; validity reproduced for 5 of 7 tasks only (the two ARAIL tasks need a clone of the main checkout) |
+| build (fix round 6, QA round 2) | builder | BUILD_LOG.md | in progress | 2026-12-02 | — | — |
+| test (round 3, narrow) | qa | TEST_REPORT.md | pending | — | — | — |
 | ship | — | PR | pending (owner's call) | — | — | — |
 
 ## Decisions log
