@@ -7,6 +7,7 @@ PASS (if it happens) was confirmed by the independent verifier. Local and free; 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -20,7 +21,9 @@ pytestmark = [pytest.mark.skipif(os.getenv("ARAIL_DEV_LIVE") != "1", reason="set
 
 
 def test_live_one_task_end_to_end(tmp_path, monkeypatch):
-    monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path / "devdata"))
+    # Slots and the stored probe live in the real dev data dir (the suite's conftest points ARAIL_DATA_DIR at a temp dir).
+    real = os.getenv("ARAIL_DEV_DATA_DIR") or str(Path(__file__).resolve().parents[2] / "lab" / "data" / "dev")
+    monkeypatch.setenv("ARAIL_DEV_DATA_DIR", real)
     try:
         ready = runner.preflight_model()
     except runner.NotRun as exc:
@@ -28,7 +31,7 @@ def test_live_one_task_end_to_end(tmp_path, monkeypatch):
     e = H.make_env(tmp_path)
     spec = load_spec(H.spec_raw(limits={"turns": 16, "wall_s": 300}), e.allow, now_slug="live")
     res = runner.execute(spec, e.entry, ready, workdir_root=e.ws / "wt-root", workspace=e.ws, allowed_repos=[e.repo],
-                         ledger_path=e.ledger)
+                         ledger_path=e.ledger, tasks_base=tmp_path / "tasks")
     o = res.outcome
     assert o.verdict in {loop.PASS, loop.FLAKY, loop.FAIL, loop.ESCALATION_NEEDED, loop.STOPPED_CAP}
     assert res.record_path and record.recompute_digest(res.record) == res.record["receipt_digest"]
