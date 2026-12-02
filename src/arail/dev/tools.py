@@ -217,7 +217,7 @@ class ToolRunner:
             with _deadline(SEARCH_TIMEOUT_S):
                 return self._search(pattern, glob)
         except TimeoutError:
-            return ToolResult(f"error (search_timeout): the pattern took more than {SEARCH_TIMEOUT_S} s; use a simpler pattern or a glob",
+            return ToolResult(f"error (search_timeout): the search timed out after {SEARCH_TIMEOUT_S} s; use a simpler pattern or a glob",
                               "error", False, "search_timeout")
 
     def _search(self, pattern: str, glob: Optional[str] = None) -> ToolResult:
