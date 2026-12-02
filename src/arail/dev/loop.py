@@ -363,7 +363,7 @@ class Loop:
             r = j.sandbox.run(argv, cwd=j.wt.path, timeout_s=600)
             if r.rc != 0:
                 raise _End(NOT_RUN, f"env.prepare failed (exit {r.rc}): {r.output.strip()[-200:]}")
-        o.protected = worktree.finalize_protected(j.wt.path, self.spec.protected, [a["argv"] for a in self.acc])
+        o.protected = list(self.spec.protected)                # defaults, the spec's, and the test targets named in the argv
         o.protected_digest_base = worktree.protected_digest(j.wt.path, j.wt.base, o.protected)
         self.tools = ToolRunner(ToolContext(worktree=j.wt.path, acceptance=self.acc, protected=o.protected, runner=j.sandbox.run))
         o.baseline = accept.run_all(j.sandbox, self.acc, j.wt.path)
@@ -442,9 +442,9 @@ class Loop:
         if head == j.wt.base:
             raise _End(FLAKY, "acceptance passed but the branch has no change from base; the baseline failed, so the result is doubted")
         req = {"repo_path": str(j.wt.repo_path), "task_worktree": str(j.wt.path), "branch": j.wt.branch, "base": j.wt.base,
-               "head": head, "protected": o.protected, "protected_digest_base": o.protected_digest_base, "acceptance": self.acc,
+               "head": head, "state_dir": str(j.state_dir), "spec_digest": self.spec.digest(),
                "workspace": str(j.workspace), "allowed_repos": [str(p) for p in j.allowed_repos], "tools": j.sandbox.tools,
-               "prepare": self.spec.prepare, "links": j.wt.links, "spec_digest": self.spec.digest()}
+               "links": j.wt.links}
         self.say("verifying on a fresh worktree ...")
         v = (j.verify_fn or default_verify)(req, j.state_dir)
         o.verifier = v

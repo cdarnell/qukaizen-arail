@@ -159,18 +159,6 @@ def protected_digest(path: Path, ref: str, globs: list[str]) -> str:
     return "sha256:" + hashlib.sha256(canonical_json(sorted(entries))).hexdigest()
 
 
-def finalize_protected(wt_path: Path, globs: list[str], acceptance_argv: list[list[str]]) -> list[str]:
-    """Add every acceptance-argv token that names an existing file in the worktree (the test files) to the protected globs."""
-    out = list(globs)
-    for argv in acceptance_argv:
-        for tok in argv[1:]:
-            if tok.startswith("-") or tok.startswith("/") or ".." in Path(tok).parts:
-                continue
-            if (wt_path / tok).is_file() and tok not in out:
-                out.append(tok)
-    return out
-
-
 def discard(wt: Worktree) -> None:
     """Remove a worktree and its branch. Used only when the task is NOT_RUN: the agent just made both."""
     git(wt.repo_path, "worktree", "remove", "--force", str(wt.path))

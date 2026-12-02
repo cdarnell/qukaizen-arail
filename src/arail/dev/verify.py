@@ -1,9 +1,11 @@
 """The independent verifier: ``python -m arail.dev.verify <request.json>``.
 
-A separate process that trusts nothing the loop said except the request it was handed (commits,
-globs, acceptance commands). It reads git, makes a fresh detached worktree at the head commit,
-reruns the acceptance commands in the same sandbox, and compares protected-file digests between
-base and head. It prints one JSON object. Verdicts:
+A separate process that trusts nothing the loop said except where things are (the request: repo,
+branch, base, head, the task's state dir and the spec digest it was started with). Everything else it
+derives: the acceptance commands, the prepare steps and the protected globs come from
+``state_dir/spec.json``, whose digest it recomputes and must equal the request's; the protected-file
+digests at base and at head are both computed here, from git. It makes a fresh detached worktree at the
+head commit, reruns the acceptance commands in the same sandbox, and prints one JSON object. Verdicts:
 
 * ``PASS``  every acceptance command exits 0, protected files are byte-identical to base, and the
             task worktree has no uncommitted changes;
@@ -22,6 +24,7 @@ import tempfile
 from pathlib import Path
 
 from arail.dev import accept, worktree
+from arail.dev.canon import digest_of
 from arail.dev.sandbox import TaskSandbox
 
 SCHEMA = "arail.dev-verify/v1"
@@ -29,12 +32,22 @@ SCHEMA = "arail.dev-verify/v1"
 
 def verify(req: dict) -> dict:
     repo = Path(req["repo_path"])
+    state_dir = Path(req["state_dir"])
     res: dict = {"schema": SCHEMA, "verdict": "FLAKY", "reason": "", "exits": {}, "output_digests": {}, "tests": {},
-                 "head_ok": False, "protected_equal": False, "clean": False, "protected_digest_head": None}
+                 "head_ok": False, "protected_equal": False, "clean": False, "protected_digest_head": None,
+                 "protected_digest_base": None, "spec_ok": False}
+    spec = json.loads((state_dir / "spec.json").read_text())
+    res["spec_ok"] = digest_of(spec) == req["spec_digest"]
+    if not res["spec_ok"]:
+        res.update(verdict="FLAKY", reason="spec digest mismatch: the task's spec.json is not the spec the task was started with, so its "
+                   "acceptance commands and protected globs cannot be trusted")
+        return res
+    protected = list(spec["protected"])
     tip = worktree.git(repo, "rev-parse", f"refs/heads/{req['branch']}").stdout.strip()
     res["head_ok"] = tip == req["head"]
-    res["protected_digest_head"] = worktree.protected_digest(repo, req["head"], req["protected"])
-    res["protected_equal"] = res["protected_digest_head"] == req["protected_digest_base"]
+    res["protected_digest_base"] = worktree.protected_digest(repo, req["base"], protected)
+    res["protected_digest_head"] = worktree.protected_digest(repo, req["head"], protected)
+    res["protected_equal"] = res["protected_digest_head"] == res["protected_digest_base"]
     res["clean"] = worktree.is_clean(Path(req["task_worktree"]))
     if not res["head_ok"]:
         res.update(verdict="FAIL", reason="the branch tip is not the head commit the loop reported")
@@ -53,12 +66,16 @@ def verify(req: dict) -> dict:
         for ln in req.get("links") or []:
             worktree.apply_link(fresh, ln)
         sb = TaskSandbox(fresh, Path(req["workspace"]), [Path(p) for p in req["allowed_repos"]], req.get("tools") or {})
-        for argv in req.get("prepare") or []:
+        try:
+            (state_dir / "verify-sandbox-profile.sb").write_text(sb.profile_text)     # what actually ran, for a reviewer
+        except OSError:
+            pass
+        for argv in (spec.get("env") or {}).get("prepare") or []:
             r = sb.run(argv, cwd=fresh, timeout_s=600)
             if r.rc != 0:
                 res.update(verdict="FLAKY", reason=f"env.prepare failed in the fresh worktree (exit {r.rc})")
                 return res
-        results = accept.run_all(sb, req["acceptance"], fresh)
+        results = accept.run_all(sb, spec["acceptance"], fresh)
         res["exits"] = {r.id: r.exit_code for r in results}
         res["output_digests"] = {r.id: r.output_digest for r in results}
         res["tests"] = {r.id: r.tests for r in results}
@@ -84,7 +101,7 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001 - a verifier crash is doubt, reported as FLAKY, never PASS
         out = {"schema": SCHEMA, "verdict": "FLAKY", "reason": f"verifier error: {type(exc).__name__}: {str(exc)[:200]}",
                "exits": {}, "output_digests": {}, "tests": {}, "head_ok": False, "protected_equal": False,
-               "clean": False, "protected_digest_head": None}
+               "clean": False, "protected_digest_head": None, "protected_digest_base": None, "spec_ok": False}
     print(json.dumps(out, sort_keys=True))
     return 0 if out["verdict"] == "PASS" else 1
 

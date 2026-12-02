@@ -21,9 +21,13 @@ DENY_GLOBS: tuple[str, ...] = (
     "**/*.pem", "**/*.key", "**/id_*", "**/portal*.token",
 )
 
+# What changes how the test runner behaves (a plugin that marks every test passed, a startup hook, a reporter)
+# is protected like the tests are. A pattern without a slash matches that name at any depth (review S1).
 DEFAULT_PROTECTED: tuple[str, ...] = (
-    "**/conftest.py", "pytest.ini", "pyproject.toml", "package.json", "tsconfig*.json",
-    "vitest.config.*", ".github/**",
+    "**/conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml", "ruff.toml", ".ruff.toml",
+    "**/sitecustomize.py", "**/usercustomize.py",
+    "package.json", "tsconfig*.json", "vitest.config.*", "vite.config.*", "vitest.workspace.*", "jest.config.*",
+    ".mocharc*", "babel.config.*", ".babelrc*", ".github/**",
 )
 
 # Argv prefixes an acceptance command may start with, matched on the basename of argv[0].

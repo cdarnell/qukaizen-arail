@@ -6,6 +6,8 @@ field named (``SpecError``); a repo that is not allowlisted, or ``qukaizen-pipel
 """
 from __future__ import annotations
 
+import os
+import posixpath
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -82,6 +84,67 @@ def _resolve_base(repo_path: Path, ref: str) -> str:
     if r.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", r.stdout.strip()):
         raise SpecError("base", f"{ref!r} does not resolve to a commit in {repo_path.name}")
     return r.stdout.strip()
+
+
+# Options whose next token is a value, not a path (the value of ``-k`` is an expression, of ``-p`` a plugin name).
+OPTIONS_WITH_VALUE = frozenset({
+    "-k", "-m", "-p", "-c", "-o", "-n", "-r", "-t", "-W", "--deselect", "--ignore", "--ignore-glob", "--maxfail", "--rootdir",
+    "--confcutdir", "--tb", "--timeout", "--durations", "--import", "--basetemp", "--junitxml", "--test-name-pattern",
+    "--test-reporter", "--reporter", "--testNamePattern", "--pool", "--config", "--project", "--root", "--dir", "--select",
+    "--extend-select", "--ignore-patterns", "--output-format"})
+
+
+def _git_type(repo_path: Path, base: str, rel: str) -> str:
+    r = subprocess.run(["git", "-C", str(repo_path), "cat-file", "-t", f"{base}:{rel}"], capture_output=True, text=True, timeout=30)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def _command_words(entry: RepoEntry, argv: list[str]) -> int:
+    """How many leading argv tokens are the allowlisted command itself (``python -m pytest``, ``npx vitest run``)."""
+    head = os.path.basename(argv[0])
+    if re.fullmatch(r"python[0-9.]*", head):
+        head = "python"
+    probe = (head, *argv[1:])
+    return max([len(p) for p in entry.commands if probe[:len(p)] == tuple(p)] or [1])
+
+
+def acceptance_protected(repo: RepoEntry, base: str, a: Acceptance, field_name: str) -> list[str]:
+    """Globs for the files an acceptance command names, read against the base commit (review B2).
+
+    A pytest node id (``f.py::test``) protects its file, a directory protects ``dir/**``, an option and the value
+    of a known option are skipped, and any other token that names no file or directory at ``base`` is a spec
+    error: a command whose target cannot be pinned cannot be protected. Only ``kind: test`` names tests; the
+    target of a lint or build command is the code the model is meant to change.
+    """
+    if a.kind != "test":
+        return []
+    out: list[str] = []
+    toks = a.argv[_command_words(repo, a.argv):]
+    i = 0
+    while i < len(toks):
+        tok = toks[i]
+        i += 1
+        if tok.startswith("-"):
+            if "=" not in tok and tok in OPTIONS_WITH_VALUE:
+                i += 1
+            continue
+        path = tok.split("::", 1)[0]
+        if not path or path.startswith("/") or ".." in Path(path).parts:
+            raise SpecError(field_name, f"{tok!r} must name a file or directory inside the repository")
+        rel = posixpath.normpath(posixpath.join(a.cwd or ".", path))
+        if rel == ".":
+            raise SpecError(field_name, f"{tok!r} names the whole repository; name the test files or the directory that holds them")
+        kind = _git_type(repo.path, base, rel)
+        if kind == "tree":
+            glob = rel.rstrip("/") + "/**"
+        elif kind == "blob":
+            glob = rel
+        else:
+            raise SpecError(field_name, f"{tok!r} names no file or directory in {repo.name} at {base[:12]}: "
+                            "a test target that does not exist cannot be protected")
+        if glob not in out:
+            out.append(glob)
+    return out
 
 
 def _rel_ok(value: str, name: str) -> str:
@@ -175,9 +238,13 @@ def load_spec(raw: dict, allowlist: dict[str, RepoEntry], *, now_slug: str = "")
     for i, argv in enumerate(prepare):
         if not isinstance(argv, list) or not policy.argv_allowed(repo, argv):
             raise SpecError(f"env.prepare[{i}]", "must be an allowlisted argv list")
-    protected = list(policy.DEFAULT_PROTECTED) + [str(g) for g in raw.get("protected") or []]
     base_ref = str(raw.get("base") or "HEAD")
     base = _resolve_base(repo.path, base_ref)
+    protected: list[str] = []
+    derived = [g for i, a in enumerate(acceptance) for g in acceptance_protected(repo, base, a, f"acceptance[{i}].argv")]
+    for g in [*policy.DEFAULT_PROTECTED, *[str(g) for g in raw.get("protected") or []], *derived]:
+        if g not in protected:
+            protected.append(g)
     tid = str(raw.get("id") or (f"{now_slug}-{slug}" if now_slug else slug))
     if not re.fullmatch(r"[a-z0-9-]{3,70}", tid):
         raise SpecError("id", "must match [a-z0-9-]{3,70}")

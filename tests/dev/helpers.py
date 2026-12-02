@@ -1,6 +1,7 @@
 """Shared builders for loop, verifier and CLI tests: a temp workspace with a git repo holding a failing test."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -63,6 +64,7 @@ def spec_raw(**kw):
 def make_job(e: Env, provider, *, spec_kw=None, tool_mode="native", clock=None, verify_fn=None, links=None, ledger_path=None) -> Job:
     spec = load_spec(spec_raw(**(spec_kw or {})), e.allow, now_slug="t")
     branch = worktree.branch_name(e.entry, spec.slug)
+    (e.state / "spec.json").write_text(json.dumps(spec.normalized(), sort_keys=True, indent=1))      # the verifier reads it
     wt = worktree.create(e.entry, spec.id, branch, spec.base, workdir_root=e.ws / "wt-root", links=links)
     sb = TaskSandbox(wt.path, e.ws, [e.repo], tools=e.entry.tools)
     kw = {}
