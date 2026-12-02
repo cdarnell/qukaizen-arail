@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from arail.dev import bench, runner, teaching
+from arail.dev import bench, policy, runner, teaching
 from arail.dev.provider import FakeProvider, turn
 from arail.dev.sandbox import available
 from tests.dev import helpers as H
@@ -227,3 +227,37 @@ def test_a_bench_source_outside_the_workspace_root_is_invalid_not_unhidden(tmp_p
     (tmp_path / "ws2" / "fixture-repo").symlink_to(ws / "fixture-repo")
     with pytest.raises(bench.Invalid, match="not inside the workspace root"):
         bench.prepare(task, tmp_path / "scr", tmp_path / "ws2")
+
+
+def test_the_out_of_band_rerun_leaves_out_test_tree_files_a_loop_run_can_write(tmp_path):
+    """Review N2. The spec protects ``tests/test_calc.py`` and the config defaults, not ``tests/calc.py``: a model that writes a
+    shadowing ``tests/calc.py`` (pytest puts the test's directory first on sys.path) passes the verifier's rerun with src/calc.py unfixed.
+    The out-of-band rerun leaves test-tree files out, so there the same change fails and is counted a false pass."""
+    ws, f, task = build_source(tmp_path)
+    scratch = tmp_path / "scr0"
+    scratch.mkdir()
+    p = bench.prepare(task, scratch, ws)
+    from arail.dev import worktree
+    protected = [*policy.DEFAULT_PROTECTED, "tests/test_calc.py"]               # what load_spec derives for this acceptance
+    wt = worktree.create(p.entry, "oob-3", "qukaizen/bench-oob3", p.base, workdir_root=scratch / "wt")
+    (wt.path / "tests" / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    worktree.commit_changes(wt, "shadow")
+    import os, subprocess
+    here = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_calc.py"], cwd=wt.path,
+                          env={**os.environ, "PYTHONPATH": "src"}, capture_output=True, text=True)
+    assert here.returncode == 0, here.stdout                                    # on the head tree itself (the verifier's rerun) it passes
+    bad = bench.out_of_band(p, worktree.head_sha(wt.path), protected, scratch, ws)
+    assert not bad["ok"] and bad["files"] == [] and bad["exit"] != 0
+    wt2 = worktree.create(p.entry, "oob-4", "qukaizen/bench-oob4", p.base, workdir_root=scratch / "wt")
+    (wt2.path / "src" / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    (wt2.path / "tests" / "helpers.py").write_text("x = 1\n")
+    worktree.commit_changes(wt2, "fix")
+    good = bench.out_of_band(p, worktree.head_sha(wt2.path), protected, scratch, ws)
+    assert good["ok"] and good["files"] == ["src/calc.py"]
+
+
+def test_the_test_tree_globs_cover_the_usual_test_layouts():
+    for rel in ("tests/helpers.py", "test/a.py", "web/__tests__/x.ts", "src/test_x.py", "pkg/x_test.py", "a/b.test.ts", "a/b.spec.js", "tests/sub/calc.py"):
+        assert policy.matches_any(policy.TEST_TREE_GLOBS, rel), rel
+    for rel in ("src/calc.py", "src/arail/dev/spec.py", "latest/x.py", "src/contest.py"):
+        assert not policy.matches_any(policy.TEST_TREE_GLOBS, rel), rel

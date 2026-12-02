@@ -30,6 +30,12 @@ DEFAULT_PROTECTED: tuple[str, ...] = (
     ".mocharc*", "babel.config.*", ".babelrc*", ".github/**",
 )
 
+# What "test" means for the out-of-band rerun (review N2): a file here can change what a test sees, so the rerun does not apply the model's
+# changes to it, whether or not the spec protects it. A pattern without a slash matches that name at any depth.
+TEST_TREE_GLOBS: tuple[str, ...] = (
+    "tests/**", "test/**", "**/__tests__/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*",
+)
+
 # Argv prefixes an acceptance command may start with, matched on the basename of argv[0].
 # `python` here means "an interpreter running a module with -m <name>", never `python -c`.
 DEFAULT_COMMANDS: tuple[tuple[str, ...], ...] = (

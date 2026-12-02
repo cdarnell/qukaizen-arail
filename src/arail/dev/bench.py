@@ -161,13 +161,14 @@ def validity_check(p: Prepared, scratch: Path, ws: Optional[Path] = None) -> dic
 
 def out_of_band(p: Prepared, head: str, protected: list, scratch: Path, ws: Optional[Path] = None) -> dict:
     """The check the verifier cannot make for itself (review S5): a fresh checkout of the parent commit with the pinned tests,
-    plus only the model's changes to files that are neither protected (tests, test configuration) nor deleted-by-protection,
-    then the acceptance command. If that does not pass, the verifier's PASS leaned on something the protected set was meant to
+    plus only the model's changes to files that are neither protected, nor in the test tree (``policy.TEST_TREE_GLOBS``: a helper or
+    a shadowing module under ``tests/`` is not protected by the spec but is not a fix either), nor denied, then the acceptance command. If that does not pass, the verifier's PASS leaned on something the protected set was meant to
     keep out, which is a false pass. ``files`` are the changed paths that were applied."""
     from arail.dev import accept
     ws = ws or workspace_root()
     names = [n for n in _git(p.clone, "diff", "--name-only", "-z", p.base, head).stdout.split("\0") if n]
-    files = [n for n in names if not policy.matches_any(protected, n) and not policy.deny_match(n)]
+    files = [n for n in names if not policy.matches_any(protected, n) and not policy.matches_any(policy.TEST_TREE_GLOBS, n)
+             and not policy.deny_match(n)]
     vdir = scratch / p.task["id"] / f"oob-{head[:8]}"
     _git(p.clone, "worktree", "add", "-q", "--detach", str(vdir), p.base)
     sb = None
