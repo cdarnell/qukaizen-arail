@@ -57,7 +57,7 @@ def test_planning_tag_is_exit_5(tmp_path, monkeypatch):
     e = H.make_env(tmp_path)
     monkeypatch.setattr("arail.dev.policy.load_allowlist", lambda *a, **k: e.allow)
     monkeypatch.setenv("INVOCATION_PWD", str(e.repo))
-    assert cli.main(["x", "--accept", "python -m pytest", "--tag", "planning", "--yes"]) == 5
+    assert cli.main(["x", "--accept", "python -m pytest tests/test_calc.py", "--tag", "planning", "--yes"]) == 5
 
 
 def test_unprobed_or_missing_slot_is_exit_5_and_records_nothing(tmp_path, monkeypatch):    # I-preflight-1
@@ -65,7 +65,7 @@ def test_unprobed_or_missing_slot_is_exit_5_and_records_nothing(tmp_path, monkey
     monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path / "devdata"))
     monkeypatch.setattr("arail.dev.policy.load_allowlist", lambda *a, **k: e.allow)
     monkeypatch.setenv("INVOCATION_PWD", str(e.repo))
-    assert cli.main(["fix", "--accept", "python -m pytest", "--yes"]) == 5               # no slot configured
+    assert cli.main(["fix", "--accept", "python -m pytest tests/test_calc.py", "--yes"]) == 5               # no slot configured
     assert not (tmp_path / "devdata" / "tasks").exists()
     with pytest.raises(runner.NotRun, match="unprobed"):
         runner.preflight_model(provider=FakeProvider([turn("x")]), slot=e.slot, sandbox_ok=(True, ""))

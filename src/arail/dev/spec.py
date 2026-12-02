@@ -95,8 +95,15 @@ OPTIONS_WITH_VALUE = frozenset({
 
 
 def _git_type(repo_path: Path, base: str, rel: str) -> str:
-    r = subprocess.run(["git", "-C", str(repo_path), "cat-file", "-t", f"{base}:{rel}"], capture_output=True, text=True, timeout=30)
-    return r.stdout.strip() if r.returncode == 0 else ""
+    """``tree``, ``blob``, ``link`` (a symlink in git, mode 120000) or ``""`` for what is at ``rel`` in commit ``base``."""
+    r = subprocess.run(["git", "-C", str(repo_path), "ls-tree", base, "--", rel], capture_output=True, text=True, timeout=30)
+    line = r.stdout.splitlines()[0] if r.returncode == 0 and r.stdout.strip() else ""
+    parts = line.split("\t", 1)[0].split()
+    if len(parts) < 2:
+        return ""
+    if parts[0] == "120000":
+        return "link"
+    return parts[1] if parts[1] in ("tree", "blob") else ""
 
 
 def _command_words(entry: RepoEntry, argv: list[str]) -> int:
@@ -108,25 +115,124 @@ def _command_words(entry: RepoEntry, argv: list[str]) -> int:
     return max([len(p) for p in entry.commands if probe[:len(p)] == tuple(p)] or [1])
 
 
-def acceptance_protected(repo: RepoEntry, base: str, a: Acceptance, field_name: str) -> list[str]:
-    """Globs for the files an acceptance command names, read against the base commit (review B2).
+TEST_RUNNER_NAMES = frozenset({"pytest", "py.test", "vitest", "jest", "mocha"})
+TEST_RUNNER_MODULES = frozenset({"pytest", "unittest", "nose2"})
 
-    A pytest node id (``f.py::test``) protects its file, a directory protects ``dir/**``, an option and the value
-    of a known option are skipped, and any other token that names no file or directory at ``base`` is a spec
-    error: a command whose target cannot be pinned cannot be protected. Only ``kind: test`` names tests; the
-    target of a lint or build command is the code the model is meant to change.
+
+def is_test_runner(argv: list[str]) -> bool:
+    """Whether the argv runs a test runner: ``python -m pytest``/``unittest``, ``pytest``, ``npx vitest``/``jest``/``mocha``,
+    ``node --test``. Decided from the command itself, never from the spec's ``kind`` label (review B2')."""
+    if not argv:
+        return False
+    head = os.path.basename(argv[0])
+    if re.fullmatch(r"python[0-9.]*", head):
+        head = "python"
+    if head in TEST_RUNNER_NAMES:
+        return True
+    if head == "python":
+        return "-m" in argv[1:-1] and argv[argv.index("-m") + 1] in TEST_RUNNER_MODULES
+    if head == "node":
+        return "--test" in argv[1:]
+    if head in ("npx", "pnpm", "yarn", "bunx", "npm"):
+        return any(t in TEST_RUNNER_NAMES for t in argv[1:4])
+    return False
+
+
+# Options whose value is a file or directory the runner reads its configuration from: protected like the tests are (review N1).
+CONFIG_VALUE_OPTIONS = frozenset({"-c", "--config-file", "--config", "--rootdir", "--confcutdir"})
+# Options whose value is a module the runner loads (``node --import ./setup.mjs``): protected when it names a file at base.
+LOAD_VALUE_OPTIONS = frozenset({"--import", "--require", "--loader", "--experimental-loader"})
+
+
+def _split_option(tok: str) -> tuple[str, Optional[str]]:
+    """``--opt=value`` -> (``--opt``, ``value``); ``-pmod`` or ``-cfile`` -> (``-p``, ``mod``); otherwise (tok, None)."""
+    if tok.startswith("--"):
+        if "=" in tok:
+            name, value = tok.split("=", 1)
+            return name, value
+        return tok, None
+    if len(tok) > 2 and tok[:2] in ("-p", "-c"):
+        return tok[:2], tok[2:]
+    return tok, None
+
+
+def _protect_path(repo: RepoEntry, base: str, cwd: str, value: str, field_name: str, label: str, *, required: bool) -> Optional[str]:
+    """The glob for ``value`` (a file or directory at ``base``), or None when it is the repo root or, if not ``required``, absent."""
+    if not value or value.startswith("/") or ".." in Path(value).parts:
+        if required:
+            raise SpecError(field_name, f"{label} {value!r} must name a file or directory inside the repository")
+        return None
+    rel = posixpath.normpath(posixpath.join(cwd or ".", value))
+    if rel == ".":
+        return None
+    kind = _git_type(repo.path, base, rel)
+    if kind == "tree":
+        return rel.rstrip("/") + "/**"
+    if kind == "blob":
+        return rel
+    if kind == "link":
+        raise SpecError(field_name, f"{label} {value!r} is a symlink in git; name the file it points to")
+    if required:
+        raise SpecError(field_name, f"{label} {value!r} names no file or directory in {repo.name} at {base[:12]}")
+    return None
+
+
+def _plugin_globs(repo: RepoEntry, base: str, a: "Acceptance", name: str) -> list[str]:
+    """``-p a.b`` loads a module: protect ``a/b.py`` or ``a/b/**`` when it is in the repo (``no:*`` and installed plugins are left alone)."""
+    if name.startswith("no:") or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", name):
+        return []
+    roots = [a.cwd or "."] + [p for p in a.env.get("PYTHONPATH", "").split(":") if p]
+    rel_mod = name.replace(".", "/")
+    out: list[str] = []
+    for root in roots:
+        for cand, glob in ((f"{rel_mod}.py", f"{rel_mod}.py"), (f"{rel_mod}/__init__.py", f"{rel_mod}/**")):
+            rel = posixpath.normpath(posixpath.join(root, cand))
+            if _git_type(repo.path, base, rel) in ("blob", "link"):
+                g = posixpath.normpath(posixpath.join(root, glob.replace("/**", ""))) + ("/**" if glob.endswith("/**") else "")
+                if g not in out:
+                    out.append(g)
+    return out
+
+
+def acceptance_protected(repo: RepoEntry, base: str, a: Acceptance, field_name: str) -> list[str]:
+    """Globs for the files an acceptance command names, read against the base commit (review B2, B2', N1).
+
+    A command is a test command when its *runner* is one (``is_test_runner``) or its ``kind`` says ``test``; the
+    ``kind`` label alone never switches protection off. A pytest node id (``f.py::test``) protects its file, a
+    directory protects ``dir/**``, a config file, rootdir or plugin module named by an option value is protected
+    too, and any other token that names no file or directory at ``base`` is a spec error. A test command with
+    no positional target (``python -m pytest -q``) is a spec error: the runner would collect whatever it finds, and
+    the model could edit all of it. A lint or build command's target is the code the model is meant to change.
     """
-    if a.kind != "test":
+    if a.kind != "test" and not is_test_runner(a.argv):
         return []
     out: list[str] = []
+
+    def add(g: Optional[str]) -> None:
+        if g and g not in out:
+            out.append(g)
+
     toks = a.argv[_command_words(repo, a.argv):]
+    targets = 0
     i = 0
     while i < len(toks):
         tok = toks[i]
         i += 1
-        if tok.startswith("-"):
-            if "=" not in tok and tok in OPTIONS_WITH_VALUE:
+        if tok.startswith("-") and tok != "-":
+            name, value = _split_option(tok)
+            takes_value = name in OPTIONS_WITH_VALUE or name in CONFIG_VALUE_OPTIONS or name in LOAD_VALUE_OPTIONS
+            if value is None and takes_value and "=" not in tok and i < len(toks):
+                value = toks[i]
                 i += 1
+            if value is None:
+                continue
+            if name in CONFIG_VALUE_OPTIONS:
+                add(_protect_path(repo, base, a.cwd, value, field_name, f"{name} value", required=True))
+            elif name in LOAD_VALUE_OPTIONS:
+                add(_protect_path(repo, base, a.cwd, value, field_name, f"{name} value", required=False))
+            elif name == "-p":
+                for g in _plugin_globs(repo, base, a, value):
+                    add(g)
             continue
         path = tok.split("::", 1)[0]
         if not path or path.startswith("/") or ".." in Path(path).parts:
@@ -139,11 +245,16 @@ def acceptance_protected(repo: RepoEntry, base: str, a: Acceptance, field_name: 
             glob = rel.rstrip("/") + "/**"
         elif kind == "blob":
             glob = rel
+        elif kind == "link":
+            raise SpecError(field_name, f"{tok!r} is a symlink in git; name the file it points to")
         else:
             raise SpecError(field_name, f"{tok!r} names no file or directory in {repo.name} at {base[:12]}: "
                             "a test target that does not exist cannot be protected")
-        if glob not in out:
-            out.append(glob)
+        targets += 1
+        add(glob)
+    if targets == 0:
+        raise SpecError(field_name, "a test command names no test file or directory, so the runner would collect whatever it finds "
+                        "and the model could edit all of it; name the test files or the directory that holds them")
     return out
 
 
