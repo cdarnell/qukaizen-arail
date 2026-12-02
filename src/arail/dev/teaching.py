@@ -74,6 +74,11 @@ _t("tools.edit_ok", "edits that applied", "at least 1 in an iteration that is me
 _t("tools.edit_failed", "edits refused (stale_version, no_match, ambiguous, protected, out_of_range); the file was untouched",
    "3 in a row on one file is trigger T5 (estimate; variant A had 20 failed exact-match edits in one run)",
    "high: edit mechanics, not logic; read the reasons in the tool results", "edit format or the model's line numbers", "edits refused")
+_t("edit_fail_reason", "why the iteration's last refused edit was refused, one code: stale_version, no_match, ambiguous, protected, out_of_range, "
+   "bad_args, exists, shadow, denied, not_text, outside_worktree, bad_path, or other; \"none\" when no edit was refused. Never file contents or a path",
+   "none: a refused edit is not a failure by itself; 3 in a row on one file is trigger T5",
+   "no_match or stale_version over and over: the model's old text or line numbers are wrong (edit mechanics, not logic); protected: it aimed at a test file; "
+   "shadow or exists: it tried to create a file it may not", "the edit tool's refusal for the last failed edit; read the tool results for the rest", "last edit refusal")
 _t("tools.run", "run_check calls", "at least 1 before the ACT ends by itself", "0: the model never ran the checks; the loop ran them anyway",
    "the model", "run_check calls")
 _t(["tokens_in", "iterations[].tokens_in"], "prompt tokens summed over the iteration's turns: context re-sent each turn, so it measures how much the "

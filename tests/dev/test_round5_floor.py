@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from arail.dev import accept, loop
-from arail.dev.provider import FakeProvider
+from arail.dev.provider import FakeProvider, turn
 from tests.dev import helpers as H
 from tests.dev.test_count_floor import PYTEST
 from tests.dev.test_loop import fix_add_script, run
@@ -151,3 +151,48 @@ def test_the_bench_floor_is_the_worst_of_all_commands_not_the_first():
     assert bench._floor_of(_res({"count_floor": {"a": "ok", "b": "ok"}})) == "ok"
     assert bench._floor_of(_res(None, [("ok", ""), ("n/a (exit 1)", "")])) == "n/a (exit 1)"
     assert bench._floor_of(_res(None, [])) == "not run"
+
+
+# ---- edit_fail_reason: why a bench edit failed, as a code on the ledger line ---------------------------------------------------------------
+
+from arail.dev import ledger, teaching, tools      # noqa: E402
+
+
+def _edit_script(*calls):
+    return [turn("plan")] + [turn(calls=[c]) for c in calls] + [turn(calls=[("run_check", {"id": "unit"})])]
+
+
+@pytestmark_sandbox
+@pytest.mark.parametrize("call,code", [
+    (("edit_file", {"path": "src/calc.py", "old": "nothing like this", "new": "x"}), "no_match"),
+    (("replace_lines", {"path": "src/calc.py", "start": 40, "end": 41, "version": "000000000000", "new_text": "x"}), "stale_version"),
+    (("edit_file", {"path": "tests/test_calc.py", "old": "add", "new": "sub"}), "protected"),
+    (("write_file", {"path": "src/calc.py", "content": "x"}), "exists"),
+    (("edit_file", {"path": "../outside.py", "old": "a", "new": "b"}), "outside_worktree"),
+])
+def test_a_failed_edit_puts_its_reason_code_on_the_ledger_line(tmp_path, call, code):
+    e = H.make_env(tmp_path)
+    j, out = run(e, FakeProvider(_edit_script(call)))
+    lines = ledger.read_task(j.spec.id, e.ledger)
+    assert lines[0]["edit_fail_reason"] == code and lines[0]["tools"]["edit_failed"] == 1
+    assert code in tools.EDIT_FAIL_REASONS
+
+
+@pytestmark_sandbox
+def test_an_iteration_with_no_failed_edit_says_none_and_the_last_failure_wins(tmp_path):
+    e = H.make_env(tmp_path)
+    j, out = run(e, FakeProvider(fix_add_script()))
+    assert ledger.read_task(j.spec.id, e.ledger)[0]["edit_fail_reason"] == "none"
+    e2 = H.make_env(tmp_path / "two")
+    j2, _ = run(e2, FakeProvider(_edit_script(("edit_file", {"path": "src/calc.py", "old": "zzz", "new": "x"}),
+                                              ("edit_file", {"path": "tests/test_calc.py", "old": "add", "new": "sub"}))))
+    assert ledger.read_task(j2.spec.id, e2.ledger)[0]["edit_fail_reason"] == "protected"
+
+
+def test_an_unknown_reason_is_recorded_as_other_never_as_free_text():
+    assert tools.edit_fail_code("no_match") == "no_match" and tools.edit_fail_code("/Users/x/secret.py") == "other" and tools.edit_fail_code(None) == "other"
+
+
+def test_the_legend_explains_the_reason_codes():
+    t = teaching.TEACHING["edit_fail_reason"]
+    assert all(t[k].strip() for k in ("meaning", "threshold", "out_of_range", "failure_lives_in")) and "no_match" in t["meaning"]

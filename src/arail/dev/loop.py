@@ -27,7 +27,7 @@ from arail.dev.provider import DEFAULT_CHARS_PER_TOKEN, estimate_tokens
 from arail.dev.sandbox import TaskSandbox
 from arail.dev.shadow import ShadowGuard
 from arail.dev.spec import TaskSpec
-from arail.dev.tools import TOOLS, ToolContext, ToolRunner
+from arail.dev.tools import TOOLS, ToolContext, ToolRunner, edit_fail_code
 from arail.nucleus.evals.hash import canonical_json
 
 PASS, FLAKY, FAIL = "PASS", "FLAKY", "FAIL"
@@ -372,11 +372,13 @@ class Loop:
              "run": "run"}.get(res.kind)
         if k:
             it["tools"][k] += 1
+        if k == "edit_failed":
+            it["edit_fail_reason"] = edit_fail_code(res.reason)
 
     # ---- iteration bookkeeping ------------------------------------------------
     def _new_iter(self, n: int) -> dict:
         return {"n": n, "turns": 0, "tokens_in": 0, "tokens_out": 0, "sources": set(), "last_input": 0, "pending": None,
-                "end": "", "tools": {"read": 0, "search": 0, "edit_ok": 0, "edit_failed": 0, "run": 0}, "t0": self.j.clock(),
+                "end": "", "edit_fail_reason": "none", "tools": {"read": 0, "search": 0, "edit_ok": 0, "edit_failed": 0, "run": 0}, "t0": self.j.clock(),
                 "red0": self.tools.ctx.redactions}
 
     def _ledger_line(self, it: dict, results: list, before: int, after: int, metric: str, result: str,
@@ -387,7 +389,7 @@ class Loop:
             "task_id": self.spec.id, "iteration": it["n"], "tier": self.j.slot.tier, "slot": self.j.slot.tier,
             "backend": self.j.slot.backend, "model": self.j.slot.model,
             "model_digest": self.j.provider.model_digest or "unknown", "tool_mode": self.tool_modes,
-            "turns": it["turns"], "tools": it["tools"], "tokens_in": it["tokens_in"],
+            "turns": it["turns"], "tools": it["tools"], "edit_fail_reason": it["edit_fail_reason"], "tokens_in": it["tokens_in"],
             "tokens_in_source": next(iter(src)) if len(src) == 1 else ("mixed" if src else "none"),
             "tokens_out": it["tokens_out"], "wall_ms": int((self.j.clock() - it["t0"]) * 1000),
             "acceptance": [{"id": r.id, "exit_code": r.exit_code} for r in results],

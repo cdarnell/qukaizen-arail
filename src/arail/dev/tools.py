@@ -63,6 +63,14 @@ TOOLS = [
 TOOL_NAMES = [t["function"]["name"] for t in TOOLS]
 
 
+EDIT_FAIL_REASONS = EDIT_REASONS + ("outside_worktree", "bad_path", "other")
+
+
+def edit_fail_code(reason: Optional[str]) -> str:
+    """The ledger's ``edit_fail_reason``: one of ``EDIT_FAIL_REASONS``, never free text, a file's contents or a path."""
+    return reason if reason in EDIT_FAIL_REASONS else "other"
+
+
 @dataclass
 class ToolResult:
     text: str
