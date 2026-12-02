@@ -32,7 +32,7 @@ SEARCH_LINE_CAP = 2000
 SEARCH_TIMEOUT_S = 5
 WRITE_CAP = 200_000
 GIT_VERBS = ("status", "diff", "log", "show")
-EDIT_REASONS = ("stale_version", "no_match", "ambiguous", "protected", "out_of_range", "denied", "not_text", "exists", "bad_args")
+EDIT_REASONS = ("stale_version", "no_match", "ambiguous", "protected", "out_of_range", "denied", "not_text", "exists", "bad_args", "shadow")
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", "dist", "build"}
 
 
@@ -80,6 +80,7 @@ class ToolContext:
     acceptance: list[dict]                              # [{id, kind, argv, cwd, timeout_s, env}]
     protected: list[str]
     runner: Callable[..., Any]                          # TaskSandbox.run
+    shadow: Any = None                                  # shadow.ShadowGuard: refuses a new file that would take an installed module's name
     redactions: int = 0
     edit_fail_file: Optional[str] = None
     edit_fail_streak: int = 0
@@ -268,6 +269,11 @@ class ToolRunner:
     def _protected(self, rel: str) -> bool:
         return policy.matches_any(self.ctx.protected, rel)
 
+    def _node_modules(self, rel: str) -> Optional[ToolResult]:
+        if "node_modules" in rel.split("/"):
+            return self._fail(rel, "shadow", f"{rel} is inside node_modules: it would replace a tool the acceptance command runs; change the source instead")
+        return None
+
     def _fail(self, rel: str, reason: str, detail: str, window: str = "") -> ToolResult:
         self._note_edit(rel, False)
         return ToolResult(f"edit failed ({reason}): {detail}" + (f"\n{window}" if window else ""), "edit_failed", False, reason, rel)
@@ -312,6 +318,8 @@ class ToolRunner:
         real, rel = self._path(path)
         if self._protected(rel):
             return self._fail(rel, "protected", f"{rel} is a protected file (tests and test configuration); change the source instead")
+        if (nm := self._node_modules(rel)):
+            return nm
         text = self._read_text(real)
         if text is None:
             return self._fail(rel, "no_match", f"{rel} does not exist; use write_file for a new file")
@@ -334,6 +342,8 @@ class ToolRunner:
         real, rel = self._path(path)
         if self._protected(rel):
             return self._fail(rel, "protected", f"{rel} is a protected file (tests and test configuration); change the source instead")
+        if (nm := self._node_modules(rel)):
+            return nm
         text = self._read_text(real)
         if text is None:
             return self._fail(rel, "no_match", f"{rel} does not exist")
@@ -369,10 +379,20 @@ class ToolRunner:
         real, rel = self._path(path)
         if self._protected(rel):
             return self._fail(rel, "protected", f"{rel} is a protected file")
+        if (nm := self._node_modules(rel)):
+            return nm
         if real.exists():
             return self._fail(rel, "exists", f"{rel} already exists; write_file only creates new files. Use replace_lines")
         if not isinstance(content, str) or len(content) > WRITE_CAP:
             return self._fail(rel, "bad_args", f"content must be a string of at most {WRITE_CAP} characters")
+        if self.ctx.shadow is not None:
+            from arail.dev.shadow import ShadowProbeError
+            try:
+                why = self.ctx.shadow.refuses_new_file(rel, self.ctx.worktree)
+            except ShadowProbeError as exc:
+                why = f"cannot tell whether {rel} would shadow an installed module ({exc})"
+            if why:
+                return self._fail(rel, "shadow", f"{why}; a new file may not take the name of a module the acceptance command imports. Pick another name")
         real.parent.mkdir(parents=True, exist_ok=True)
         return self._commit_write(real, rel, content)
 

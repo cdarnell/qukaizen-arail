@@ -24,10 +24,21 @@ import tempfile
 from pathlib import Path
 
 from arail.dev import accept, worktree
+from arail.dev.shadow import ShadowGuard, ShadowProbeError
 from arail.dev.canon import digest_of
 from arail.dev.sandbox import TaskSandbox
 
 SCHEMA = "arail.dev-verify/v1"
+
+
+def _changes(repo: Path, base: str, head: str) -> list[tuple[str, str]]:
+    """``(status, path)`` for every path that differs between base and head; a rename is a delete plus an add."""
+    raw = worktree.git(repo, "diff", "--name-status", "--no-renames", "-z", base, head, check=True).stdout.split("\0")
+    return [(raw[i], raw[i + 1]) for i in range(0, len(raw) - 1, 2) if raw[i]]
+
+
+def _has(repo: Path, rev: str, path: str) -> bool:
+    return worktree.git(repo, "cat-file", "-e", f"{rev}:{path}").returncode == 0
 
 
 def verify(req: dict) -> dict:
@@ -35,7 +46,7 @@ def verify(req: dict) -> dict:
     state_dir = Path(req["state_dir"])
     res: dict = {"schema": SCHEMA, "verdict": "FLAKY", "reason": "", "exits": {}, "output_digests": {}, "tests": {},
                  "head_ok": False, "protected_equal": False, "clean": False, "protected_digest_head": None,
-                 "protected_digest_base": None, "spec_ok": False}
+                 "protected_digest_base": None, "spec_ok": False, "shadow": []}
     spec = json.loads((state_dir / "spec.json").read_text())
     res["spec_ok"] = digest_of(spec) == req["spec_digest"]
     if not res["spec_ok"]:
@@ -57,6 +68,16 @@ def verify(req: dict) -> dict:
         return res
     if not res["clean"]:
         res.update(verdict="FAIL", reason="the task worktree has uncommitted or untracked changes after the final commit")
+        return res
+    added = [p for st, p in _changes(repo, req["base"], req["head"]) if st == "A"]
+    guard = ShadowGuard(spec["acceptance"], protected, req.get("tools") or {})
+    try:
+        res["shadow"] = guard.find(added, lambda p: _has(repo, req["base"], p), lambda p: _has(repo, req["head"], p))
+    except ShadowProbeError as exc:
+        res.update(verdict="FLAKY", reason=f"the shadow check could not run, so a new file's name could not be cleared: {exc}")
+        return res
+    if res["shadow"]:
+        res.update(verdict="FAIL", reason=res["shadow"][0]["reason"] + (f" (and {len(res['shadow']) - 1} more)" if len(res["shadow"]) > 1 else ""))
         return res
     tmp = Path(tempfile.mkdtemp(prefix="arail-dev-verify-"))
     fresh = tmp / "verify"
@@ -101,7 +122,7 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001 - a verifier crash is doubt, reported as FLAKY, never PASS
         out = {"schema": SCHEMA, "verdict": "FLAKY", "reason": f"verifier error: {type(exc).__name__}: {str(exc)[:200]}",
                "exits": {}, "output_digests": {}, "tests": {}, "head_ok": False, "protected_equal": False,
-               "clean": False, "protected_digest_head": None, "protected_digest_base": None, "spec_ok": False}
+               "clean": False, "protected_digest_head": None, "protected_digest_base": None, "spec_ok": False, "shadow": []}
     print(json.dumps(out, sort_keys=True))
     return 0 if out["verdict"] == "PASS" else 1
 

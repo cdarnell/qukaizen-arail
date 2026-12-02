@@ -25,6 +25,7 @@ from arail.dev import accept, codec, ledger, policy, worktree
 from arail.dev.ledger import LedgerError
 from arail.dev.provider import DEFAULT_CHARS_PER_TOKEN, estimate_tokens
 from arail.dev.sandbox import TaskSandbox
+from arail.dev.shadow import ShadowGuard
 from arail.dev.spec import TaskSpec
 from arail.dev.tools import TOOLS, ToolContext, ToolRunner
 from arail.nucleus.evals.hash import canonical_json
@@ -432,7 +433,8 @@ class Loop:
                 raise _End(NOT_RUN, f"env.prepare failed (exit {r.rc}): {r.output.strip()[-200:]}")
         o.protected = list(self.spec.protected)                # defaults, the spec's, and the test targets named in the argv
         o.protected_digest_base = worktree.protected_digest(j.wt.path, j.wt.base, o.protected)
-        self.tools = ToolRunner(ToolContext(worktree=j.wt.path, acceptance=self.acc, protected=o.protected, runner=j.sandbox.run))
+        self.tools = ToolRunner(ToolContext(worktree=j.wt.path, acceptance=self.acc, protected=o.protected, runner=j.sandbox.run,
+                                            shadow=ShadowGuard(self.acc, o.protected, j.sandbox.tools)))
         o.baseline = accept.run_all(j.sandbox, self.acc, j.wt.path)
         self.say("baseline: " + ", ".join(f"{r.id} exit {r.exit_code}" for r in o.baseline))
         if all(r.exit_code == 0 for r in o.baseline):
