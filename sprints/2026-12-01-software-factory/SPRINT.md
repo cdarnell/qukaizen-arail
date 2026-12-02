@@ -25,8 +25,8 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | discover | orchestrator | BRIEF.md, DISCOVERY.md, BENCHMARK.md | done | 2026-12-01 | 2026-12-01 | local baseline 1, 3 and 2 of 7 across three loop variants; meets the VISION "confirms" bar in two of three |
 | think | visionary | VISION.md | done | 2026-12-01 | 2026-12-01 | proceed, S1 only, conditional on BENCHMARK.md not landing in the disconfirm band (`d47fb71f`) |
 | plan | architect (design) | ARCHITECTURE.md | done | 2026-12-01 | 2026-12-01 | complete (`06227d27`); gate to build is the owner's approval, not given yet |
-| build | builder | BUILD_LOG.md | in progress (S1) | 2026-12-02 | — | — |
-| review | architect (review) | REVIEW.md | pending | — | — | — |
+| build | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | built to S1 scope; bench on the stand-in 2 of 7 twice (bar 3; 6 valid tasks, 1 invalid under the sandbox), 0 false passes; five items for the architect |
+| review | architect (review) | REVIEW.md | in progress | — | — | — |
 | test | qa | TEST_REPORT.md | pending | — | — | — |
 | ship | — | PR | pending (owner's call) | — | — | — |
 
