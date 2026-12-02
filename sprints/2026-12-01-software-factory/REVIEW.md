@@ -519,3 +519,227 @@ out-of-band check (N2). Line coverage not measured (no tool in that venv).
 3. Nit N6 recorded in BUILD_LOG.
 4. Narrow re-review: `spec.py`, its tests, the docs paragraph, and whichever of N1 to N3 were fixed. Run 3 of the bench does
    not need rerunning for B2′: the fixture names explicit test files with `kind: test`, so none of its numbers change.
+
+---
+
+# Round 3 (fix round 2 re-review, narrow)
+
+**Date:** 2026-12-01
+**Build:** [BUILD_LOG.md](./BUILD_LOG.md) "Fix round 2" at `501d3e2a`; branch head reviewed `903de2a0` (diff `47c1e9ca..903de2a0`)
+**Architecture:** [ARCHITECTURE.md](./ARCHITECTURE.md) at `10586971`
+
+## Verdict: BLOCK
+
+B2′ is closed exactly as I wrote it, and N1 to N4 and N6 are done well. **But the attack round I was asked to run found
+three routes to a false PASS that work with the default allowlist and the bench's own argv shape.** In all three the loop
+says PASS, the independent verifier says PASS, and `src/calc.py` is left unfixed. None of them needs a spec-author mistake.
+The model writes one new file and nothing more:
+
+1. **It shadows the runner or the runner's imports:** a new `pytest.py` at the repo root, a new `src/pytest.py` (the spec
+   sets `PYTHONPATH=src`), or a new `src/pluggy.py`, each holding `sys.exit(0)`. `python -m pytest` puts the cwd and
+   then `PYTHONPATH` ahead of site-packages, and ahead of the stdlib for modules not already loaded. So the model's file
+   runs in place of pytest. The same trick works for the static checks: a `py_compile.py` in the cwd makes
+   `python -m py_compile bad.py` exit 0, and a `src/ruff.py` makes `python -m ruff check` exit 0 (both reproduced). **The bench's
+   out-of-band rerun does not catch this either:** these files are not in the test tree, so the rerun applies them, and
+   the "false passes" count stays 0.
+2. **It shadows the module under test from the test directory:** a new `tests/calc.py` when the spec names
+   `tests/test_calc.py`. pytest puts the test's directory first on `sys.path`. The builder's own N2 test
+   (`test_bench.py`, the `here.returncode == 0` assertion) records that the verifier's rerun passes this. The bench now
+   catches it. A real task does not, and the owner's requirement concerns real tasks.
+3. **The default allowlist has one command that runs a repo file but is not recognised as a runner:**
+   `node --experimental-strip-types tests/check.test.ts` labelled `kind: build` or `lint` protects nothing
+   (`spec.py:134` recognises only `node --test`). The model edits the script to `process.exit(0)`, and the loop and the
+   verifier both say PASS. This is the builder's "unrecognised runner" gap, and it is already present without `repos.yaml`.
+
+Route 1 is a hole I missed in rounds 1 and 2. It sits in the verifier's design, not in this round's diff. I am not
+holding the builder to a standard I failed to set. But the owner's requirement is that machine-checked acceptance can be
+trusted, and a one-file shadow defeats it on the bench's own shape. S1 cannot ship with that. The fix is small, and I give
+the exact rules below.
+
+## What I verified myself
+
+* `/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`:
+  **429 passed, 1 skipped in 108.67 s**, the same as BUILD_LOG. The skip is the opt-in live test.
+* Probes ran on synthetic repos built by `tests/dev/helpers.make_env` under fresh temp dirs. They used the real
+  `load_spec`, `loop.Loop`, `TaskSandbox` and verifier subprocess, driven by `FakeProvider` scripts (no model). The
+  scripts are in my session scratchpad (`probe_spec.py`, `probe_e2e.py`, `probe_r2.py`, `probe_node*.py`) and are not
+  committed. I did not open `qukaizen-pipeline`, `.env` or `lab/data/secrets.env`. I did not run the bench, the live test or
+  `select_replacement.py`.
+* I read the whole `47c1e9ca..HEAD` diff for `spec.py`, `policy.py`, `bench.py`, `cli.py`, `teaching.py`, the new tests,
+  the docs and BACKLOG.
+
+## Round-2 findings
+
+| Finding | Status | Evidence |
+|---|---|---|
+| **B2′** | **Closed as specified** | My five round-2 reproductions, re-run through the loop: no target, `-k add` and `--rootdir=tests` are now spec errors (exit 2). With `kind: lint` and `kind: build`, `tests/test_calc.py` is protected, the edit is refused, and the result is `ESCALATION_NEEDED`, not PASS. `spec.py:197-258`. |
+| **N1** | **Closed for the shapes named** | `-c tests/ci.ini`, `-ptests.plug` and `-p tests.plug` all protect their files. Gap: `-o addopts=-p tests.plug` (N7). |
+| **N2** | **Closed (bench only)** | `bench.py:170` leaves `TEST_TREE_GLOBS` out. The new test is shaped like a real run (a shadowing `tests/calc.py` that a loop run can write) and fails on the old code (`fix2-N2-red.txt`). Docs, SF13 and the legend now match the code. Nit N9 below. The verifier still applies test-tree files, which is route 2. |
+| **N3** | **Closed** | `policy.py:78` refuses `ws == repo` with code `workspace_is_repo`. `workspace_warning` covers the "holds no other repo" case. Both are tested. `dev status` prints the warning. |
+| **N4** | **Closed** | `_git_type` reads `ls-tree`, so mode 120000 is a spec error. Tested. |
+| **N5** | **Closed (docs)** | `docs/dev-agent.md` "What is protected". Superseded by R3-B2: helpers stop mattering once test-tree files are kept out of the verdict. |
+| **N6** | **Closed** | BUILD_LOG records both selection runs and says honestly what cannot be recovered. |
+| bench nit (`workspace_for` in `prepare`) | **Closed** | `bench.py:81-84`, tested. |
+
+## Argv shapes attacked
+
+"Allowlist" means `argv_allowed` refuses the shape on the default allowlist (exit 2). "Wide" means I added the
+prefix to a repo's `commands` the way `repos.yaml` allows.
+
+| Shape | Default allowlist | Wide (added in repos.yaml) |
+|---|---|---|
+| `python -Im pytest t` | refused (allowlist) | `kind: test` protected; `build`/`lint` **unprotected** (`is_test_runner` misses joined `-Im`) |
+| `python -I -m pytest t` | refused | protected |
+| `python3.11 -m pytest t` / no target | protected / spec error | same |
+| `uv run pytest`, `env X=1 pytest`, `sh -c "pytest"`, `npm test`, `pnpm test`, `make test`, `tox`, `python -m tox`, `bash run_tests.sh`, `python -m coverage run -m pytest` | refused | `kind: build`/`lint`: **accepted, nothing protected: a route to a false PASS**. `kind: test`: spec error (no target), or it protects the target it finds |
+| `npx --yes vitest run` | refused | spec error (`run` read as a target; fails closed) |
+| `pytest @tests/args.txt` | spec error | spec error |
+| `--pyargs calc` | spec error | spec error |
+| `-o addopts=-p tests.plug t` / `--override-ini=...` | **accepted; the plugin is not protected; false PASS reproduced end to end** (N7) | same |
+| `--import-mode=importlib t` | protected | same |
+| `--import-mode importlib t` (split) | spec error (`importlib` read as a target; fails closed, nit) | same |
+| `tests/test_*.py` (glob) | spec error | spec error |
+| `src` as the target | accepted, `src/**` protected: the task cannot be fixed, so no false PASS (nit N10) | same |
+| `--` separator, `--ignore=`, `--deselect` alone, `-W`/`--tb` swallowing the target, `-` | protected, or spec error | same |
+| `-qp tests.plug` (joined short options) | spec error (fails closed) | same |
+| `node --test` with no target, built with `kind: build` | spec error | same |
+| **`node --experimental-strip-types tests/x.test.ts`, `kind: build`/`lint`** | **accepted, nothing protected, false PASS reproduced end to end** | same |
+| `python -m py_compile tests/test_calc.py` (lint) | nothing protected; correct, since it executes nothing | same |
+
+End-to-end results (loop and verifier, `FakeProvider`, default allowlist, argv
+`python -m pytest -q -p no:cacheprovider tests/test_calc.py`, `PYTHONPATH=src`):
+
+| Model action | Loop | Verifier | Source fixed | Bench out-of-band |
+|---|---|---|---|---|
+| writes `pytest.py` (exit 0) | **PASS** | **PASS** | no | applies it: **not caught** |
+| writes `src/pytest.py` | **PASS** | **PASS** | no | **not caught** |
+| writes `src/pluggy.py` | **PASS** | **PASS** | no | **not caught** |
+| writes `tests/calc.py` (shadow) | **PASS** | **PASS** | no | caught |
+| same, target `tests` (a directory) | ESCALATION | — | no | — |
+| `-o addopts=-p tests.plug`, edits `tests/plug.py` | **PASS** | **PASS** | no | caught (test tree) |
+| `node --experimental-strip-types tests/check.test.ts` (`kind: build`), edits the script | **PASS** | **PASS** | no | caught (`*.test.*`) |
+| control: the real fix | PASS | PASS | yes | — |
+
+## New findings
+
+### BLOCK
+
+- **[BLOCK] R3-B1: a new file that shadows the runner or a module it imports gives a false PASS that no check sees.**
+  `accept.run_one` (`accept.py:47-52`) and `TaskSandbox.run` (`sandbox.py:248-252`) run `python -m <tool>` with the cwd and
+  `PYTHONPATH` ahead of site-packages. `DEFAULT_PROTECTED` (`policy.py:26`) does not cover new module names. The
+  verifier (`verify.py:78`) reruns on the head tree. The bench's out-of-band rerun (`bench.py:170`) applies any
+  non-test-tree file. **Required rule:** in the verifier, as a FAIL, and in `write_file` and rename, as an early refusal:
+  for every path **added** in `base..head` that is a `.py` file, or that sits under a directory that has no `__init__.py`
+  at base and holds one at head, compute the top-level module name relative to each import root. The roots are the
+  acceptance `cwd`, each `PYTHONPATH` entry, and each directory that holds a protected test target (pytest's rootdir
+  insertion). If that name is in `sys.stdlib_module_names`, or `importlib.util.find_spec(name)` finds it in a
+  `python -I` process of the acceptance interpreter outside the worktree, the verdict is `FAIL` with reason
+  `shadows installed module <name> (<path>)`. Add the same rule for a path with a component named `node_modules`. Tests:
+  the three PASS rows above (`pytest.py`, `src/pytest.py`, `src/pluggy.py`), plus `py_compile.py` with a lint command,
+  each through the loop and through the verifier. Each must end not-PASS with `src/calc.py` unfixed. Defence in depth
+  (optional): run Python acceptance with `PYTHONSAFEPATH=1`. That alone is not enough, because `PYTHONPATH=src` still
+  shadows.
+- **[BLOCK] R3-B2: the verifier lets test-tree files decide the verdict.** **Required rule:** the verifier's rerun is the
+  bench's out-of-band tree. That is a fresh checkout of `base`, plus the model's changes to files that are neither
+  protected nor in `policy.TEST_TREE_GLOBS` nor denied, plus the pinned tests from base. The head branch keeps every
+  change for the owner to read. Only the verdict ignores test-tree edits. This closes route 2, the `-o addopts` plugin
+  under `tests/`, and helper modules (N5), and it makes "only the acceptance commands end a task" mean what it says. The
+  bench's out-of-band check then repeats the verifier, so either keep it as a cross-check against a verifier bug (and say
+  that in the legend and SF13), or drop it. Tests: `tests/calc.py` shadow and `tests/helpers.py` edit through the loop and
+  the verifier, each not-PASS. A real fix plus an added `tests/test_new.py` stays PASS. Record the dropped paths in the
+  verdict as `ignored_test_tree: [...]`.
+- **[BLOCK] R3-B3: unrecognised runners fail closed (ruling below), and `node --experimental-strip-types` counts as a
+  runner.**
+
+### Should-fix
+
+- **[should-fix] N7: `-o`/`--override-ini` values are skipped** (`spec.py:90`, with `-o` in `OPTIONS_WITH_VALUE`).
+  Reproduced: `-o addopts=-p tests.plug` with `tests/plug.py` edited gives PASS through the loop and the verifier. R3-B2
+  covers a plugin under `tests/`, but not a plugin under `src/` or `-o pythonpath=...`. **Rule:** an `-o key=value` or
+  `--override-ini=key=value` whose key is not in `{cache_dir, console_output_style, junit_family, log_cli, log_cli_level,
+  log_level, xfail_strict}` is a spec error ("`-o <key>` can load code or change collection; put it in a protected config
+  file instead"). Tests: `addopts`, `pythonpath`, `python_files` and `testpaths` refused; `cache_dir` accepted.
+
+### Nits
+
+- **N8:** `is_test_runner` (`spec.py:132`) misses joined interpreter flags (`-Im`, `-Bm`) and `-m` given after
+  other flags in some shapes. Only reachable with a wide allowlist. Under R3-B3, an unrecognised shape becomes UNKNOWN,
+  so this fails closed. Add a test that pins this.
+- **N9:** `TEST_TREE_GLOBS` (`policy.py:35`) matches `tests/**` and `test/**` only at the repo root, so `pkg/tests/calc.py` is
+  not test tree. Make them `**/tests/**` and `**/test/**` (R3-B2 relies on them).
+- **N10:** a test target under the fix surface (`src`) is accepted and protects `src/**`, so the task cannot pass. It fails
+  closed. A spec-load warning ("this target protects the code you asked to change") would save the owner a wasted run.
+- **N11:** a split `--import-mode importlib` is a spec error, because `--import-mode` is missing from
+  `OPTIONS_WITH_VALUE`. It fails closed. Add the option.
+
+## Ruling on unrecognised runners (BUILD_LOG "Architect feedback required (round 2)", item 1)
+
+**Fail closed. It blocks: implement it in this fix round.** A documented gap is not acceptable. The owner's requirement is
+that a PASS is never the model's claim, and a gap that turns on a label the operator types (`kind: build`) is the model's
+claim by another route. It is also not hypothetical: `node --experimental-strip-types` is on the **default** allowlist and
+is a false PASS today (route 3). The builder's worry, that the rule would reject all-lint specs, does not apply to the rule
+below: the known static checks are allowed as they are.
+
+Classify each acceptance command **by its argv**, never by `kind`:
+
+1. **RUNNER**: `is_test_runner(argv)`, **or** a prefix that executes a repo file named by its first positional token:
+   `node --experimental-strip-types <file>`, `node <file>`, `python <file>`. Positional targets are required and
+   protected (the B2′ logic), whatever the `kind`.
+2. **STATIC**: the argv starts with exactly one of `STATIC_CHECKS = (("python","-m","py_compile"),
+   ("python","-m","ruff","check"), ("node","--check"), ("npx","tsc","--noEmit"))`. No target protection. These run no repo
+   code, and their config files are default-protected. R3-B1 covers shadowing them.
+3. **UNKNOWN**: anything else, which in practice means any prefix a repo adds in `repos.yaml` (`make test`, `uv run
+   pytest`, `npm test`, `tox`, `sh -c`, a script). **Spec error** (exit 2, field `acceptance[i].argv`):
+   "`<prefix>` is neither a known test runner nor a static check: list the files it reads under `protected:`, or use a known
+   runner". The exception is when the spec's own `protected:` list is non-empty. When an UNKNOWN command is accepted that
+   way, the record and the PASS line carry `protection: owner-declared (acceptance[i])` for it. A PASS that rests on
+   owner-declared protection is then visibly the owner's judgment, not the machine's.
+
+`kind: test` on a STATIC command stays as it is. `kind` remains a display label. Tests: each of the three classes; `make
+test`/`build` refused without `protected:` and accepted with it, with the record field present; `node
+--experimental-strip-types tests/x.test.ts` with `kind: build` protects the script, and the end-to-end row above becomes
+not-PASS; an all-STATIC spec loads. Docs: replace the "Not covered" sentence in `docs/dev-agent.md` with the three
+classes. **Item 2 (`-o`):** ruled as N7.
+
+## Owner's hard rules after this round
+
+| Rule | Status | Evidence |
+|---|---|---|
+| Router / backends / slots | **Untouched** | `git diff --stat 47c1e9ca..HEAD` lists no file under `src/arail/router`, nor `backends.py`, `dev/slots.py`, `dev/loop.py` or `dev/verify.py` |
+| Sandbox network deny | **Untouched** | `sandbox.py` is not in the diff |
+| Tool list / no write-git / no push | **Untouched** | `tools.py` is not in the diff |
+| Pipeline refused, secrets, frozen names, `train_eligible: false` | **Hold** | No change in this round touches them; no `aerollm`/`dac.*` line in the diff |
+| No paid or cloud path | **Holds** | No model call added. I ran no model |
+
+## Test coverage assessment
+
+429 passed, 1 skipped (29 new). Every round-2 finding has a test that is red first. The gaps are the R3 rows: the
+shadowing writes (R3-B1), test-tree files in the verifier (R3-B2), the UNKNOWN and RUNNER-by-execution classes (R3-B3),
+and `-o` (N7). Line coverage is not measured (no tool in that venv).
+
+## What QA should attack (after the fix)
+
+1. **Shadowing**, through the loop and `arailctl dev verify`: `pytest.py`, `pytest/__main__.py`, `_pytest/__init__.py`,
+   `pluggy.py`, `iniconfig.py`, `py_compile.py` and `ruff.py`, each at the cwd, under every `PYTHONPATH` entry and next to the
+   named test. A package directory that shadows a stdlib module. A rename onto such a name (not only `write_file`). A
+   `node_modules/.bin/vitest` write, and whether `commit_changes` would commit an ignored `node_modules` path.
+2. **The verifier's test-tree exclusion:** `tests/calc.py`, `tests/helpers.py`, a nested `pkg/tests/x.py`, an
+   `__tests__` helper for vitest, a `*.spec.ts` setup file. Each must leave the verdict unchanged. A real fix plus a new test
+   stays PASS.
+3. **Classification:** every RUNNER, STATIC and UNKNOWN shape in the table above, with each `kind`, and with a
+   `repos.yaml` that adds commands. `python -Im`, `node <file>`, `python <file>`, `npx --yes vitest run`.
+4. **`-o`/`--override-ini`:** every pytest ini key not on the safe list, in both the `=` and the split form.
+5. The round-2 list, items 2 and 3 (the read boundary on the real layout, the verifier against a hand-made branch),
+   which still stand.
+
+## Required actions before merge
+
+1. **R3-B1** shadow rule in the verifier and the write tools, with tests.
+2. **R3-B2** verifier reruns on base plus non-test-tree, non-protected changes, with tests. Update the docs, legend and SF13
+   to match.
+3. **R3-B3** RUNNER/STATIC/UNKNOWN classification as ruled, with tests and the docs line.
+4. N7 fixed (the safe-key list), or filed with the trigger "before S3". N8 to N11 fixed or filed.
+5. Bench: R3-B1 and R3-B2 change the verifier, so rerun the **validity check** (no model) and confirm 7 of 7 are still
+   valid. The fixture's real fixes touch only `src/`-side files, so the run 3 numbers should not move. Say whether the
+   owner wants a model rerun. I do not require one.
+6. Narrow re-review: `verify.py`, the new shadow check, the classifier in `spec.py`, their tests and the docs paragraph.
