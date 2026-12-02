@@ -15,8 +15,8 @@ task passes or escalates. Local models do the work by default; frontier models a
 an escalation tier with a budget that defaults to zero. Queued work should move
 while the owner is not driving a session.
 
-This sprint covers **think and plan only**. It stops after `ARCHITECTURE.md` and
-waits for the owner's approval before any build (S1).
+Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
+2026-12-02. The build covers **S1 only**.
 
 ## Phases
 
@@ -25,10 +25,10 @@ waits for the owner's approval before any build (S1).
 | discover | orchestrator | BRIEF.md, DISCOVERY.md, BENCHMARK.md | done | 2026-12-01 | 2026-12-01 | local baseline 1, 3 and 2 of 7 across three loop variants; meets the VISION "confirms" bar in two of three |
 | think | visionary | VISION.md | done | 2026-12-01 | 2026-12-01 | proceed, S1 only, conditional on BENCHMARK.md not landing in the disconfirm band (`d47fb71f`) |
 | plan | architect (design) | ARCHITECTURE.md | done | 2026-12-01 | 2026-12-01 | complete (`06227d27`); gate to build is the owner's approval, not given yet |
-| build | builder | BUILD_LOG.md | not in this sprint | — | — | — |
-| review | architect (review) | REVIEW.md | not in this sprint | — | — | — |
-| test | qa | TEST_REPORT.md | not in this sprint | — | — | — |
-| ship | — | PR | not in this sprint | — | — | — |
+| build | builder | BUILD_LOG.md | in progress (S1) | 2026-12-02 | — | — |
+| review | architect (review) | REVIEW.md | pending | — | — | — |
+| test | qa | TEST_REPORT.md | pending | — | — | — |
+| ship | — | PR | pending (owner's call) | — | — | — |
 
 ## Decisions log
 
@@ -37,19 +37,18 @@ waits for the owner's approval before any build (S1).
 | 2026-12-01 | Work proceeds although it is outside the three workspace priorities | The owner's brief is the explicit go; the workspace `CLAUDE.md` asks that this be said, and it was |
 | 2026-12-01 | Owner: "don't worry about the model". He will pick a small code model for the first local tier, and QueueLLM will host a mid-tier code MoE model | Model choice is not a blocker for the design; tiers are slots filled by config |
 | 2026-12-01 | No paid API call in discovery or planning | Brief; workspace teacher/API hard stop |
+| 2026-12-02 | Owner: "Approve, start S1". ARCHITECTURE.md approved; S1 build starts | Plan gate passed. The owner did not answer the 17 decisions one by one, so the orchestrator reads the approval as accepting each recommendation as written (orchestrator's interpretation; any of them can be reversed). Decision 17 (name the first non-bench task) is still open and does not block the build. S2 and S3 each need their own go. Frontier stays at zero |
 
 ## Waiting on the owner
 
-The sprint is stopped here. S1 does not start until the owner approves
-`ARCHITECTURE.md` and answers its "Owner decisions" section (17 items, each with a
-recommendation). The ones that change S1's shape: receipt location (3), sandbox (5),
-the bench protocol (14) and the first real task (17).
+Decision 17: name the first non-benchmark task, so the 14-day real-use clock has a
+target. S2 and S3 each need their own go.
 
 ## Skipped phases
 
 | Phase | Reason |
 |---|---|
-| build, review, test, ship | The brief stops this sprint after plan; S1 starts only on the owner's approval |
+| — | none; the plan gate passed on 2026-12-02 |
 
 ## Notes
 
