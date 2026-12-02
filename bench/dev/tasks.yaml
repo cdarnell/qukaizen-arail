@@ -2,6 +2,7 @@
 # Each task: clone the source repo read-only (git clone --shared) into scratch, check out `parent`, add the fix commit's test
 # files (sha256 checked), then run the unchanged S1 loop and verifier. A task whose acceptance command does not fail at parent and
 # pass with the real fix's source files on this machine is reported `invalid`, never counted as failed.
+# arail-doctor was replaced by arail-mode-toggle (review round 1): the doctor's acceptance binds a loopback server, which the sandbox denies by design.
 # Goal texts are the real commit messages, written after the fix (written_after_fix: true).
 schema: arail.dev-bench/v1
 legend: n = 7, each task 14 points, noise at least one task. A task counts as passed for the S1 win at 2 of 3 runs.
@@ -40,7 +41,10 @@ tasks:
     \ outside paths.ts and\ncrd/snapshot.ts that's supposed to need the OS home directory at all.\nRouted through osHomedir(); T-HOME's allowlist\
     \ in\ntests/observe/paths.test.ts tightened to {paths.ts, crd/snapshot.ts}\nnow that pactl/config.ts is compliant."
 - id: arail-doctor
-  status: live
+  status: dropped
+  reason: acceptance binds a loopback server
+  revive_when: revive when the S3 OS-user/container boundary gives the task a private network namespace
+  replaced_by: arail-mode-toggle, chosen by the mechanical rule in bench/dev/select_replacement.py before any model ran on it (evidence/s1-build/fix1-item2-selection.txt)
   repo: qukaizen-arail
   remote: git@github.com:cdarnell/qukaizen-arail.git
   parent: 399e6ff810eda4b7c36c6e2b281f75da8f82801e
@@ -77,6 +81,81 @@ tasks:
     \ report asks, and records the same required, failed finding (exit status 3\nis unchanged). Any other exception from the install is still\
     \ `? (<Type>: ...)`.\n\nDR-3 asserts the new line and that the line and the finding carry the same\nmessage (red first against the old doctor);\
     \ a second test pins that a failure\nwhich is not an incomplete guard still reads as unknown."
+- id: arail-mode-toggle
+  status: live
+  repo: qukaizen-arail
+  remote: git@github.com:cdarnell/qukaizen-arail.git
+  parent: 4f51a12a1f253263c60e80a0bb7554e417af6428
+  fix: 7e62265fb45a2811ad228580c8f07da659f68792
+  tests:
+  - path: tests/test_egress_docs.py
+    sha256: d28ac13b78d34c6af0dbdee71cbc4bb9da9c5761c45e2b65771acdf34371e26b
+  fix_source:
+  - path: src/arail/agents/_builtin_buddy.py
+    added: 27
+    deleted: 1
+  link: []
+  acceptance:
+    id: unit
+    kind: test
+    argv:
+    - python
+    - -m
+    - pytest
+    - -q
+    - -x
+    - -p
+    - no:cacheprovider
+    - tests/test_egress_docs.py
+    cwd: .
+    env:
+      PYTHONPATH: src
+    timeout_s: 300
+  env_prepare: []
+  written_after_fix: true
+  goal: 'fix(buddy): the mode-toggle line no longer says "Sealed back up" while the egress guard knows a library is open (R-W1)
+
+
+    When the operator flips the lab back to airgapped, Buddy''s watcher said "Sealed back up. Agents can''t reach the
+
+    public internet." in every state. The architect''s re-review ran it with the guard unable to patch httpx2 or httpx:
+
+    the Network Policy modal, the nav badge and the status endpoint all said those requests are NOT blocked, and an
+
+    async request through the library reached the network layer, yet Buddy said the lab was sealed. It is the one
+
+    sentence the operator hears at the moment they turn the airgap back on.
+
+
+    Now, when arail.egress.uncovered() names a library and the new mode is airgapped, the observation reads
+
+    "Sealed back up, except httpx2: the egress guard could not patch it, so its requests still go out. The Network
+
+    Policy modal has the details." (plural for two libraries) at severity warn, which outranks an info when several
+
+    observations land in one tick. With nothing unguarded the line and its severity are exactly what they were.
+
+    The helper reads the guard''s state without ever raising (a watcher must not); if it cannot read it, Buddy keeps
+
+    its usual line and the modal and the activity log carry the warning.
+
+
+    Tests (tests/test_egress_docs.py, +3 cases per library state): the whole-guard line is unchanged, the open-library
+
+    line for each installed library and for all of them, and the "Door''s open" line is left alone. Red first: against
+
+    the unmodified watcher the open-library case failed 1 (ci, lock, py310) and 3 (both) and the other two passed.
+
+    Five mutants of the fix are caught in the both leg (severity left at info, only the first library named, the
+
+    "still go out" clause dropped, the helper always empty, the qualification never applied).
+
+    test_egress_docs.py: 78 -> 81 in ci, lock and py310, 90 -> 96 in both; the three existing Buddy watcher files
+
+    (22 cases) pass unchanged in all four.
+
+
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>'
 - id: 3de-queuellm
   status: live
   repo: qukaizen-3d-eval

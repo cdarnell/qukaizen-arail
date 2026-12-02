@@ -58,11 +58,11 @@ def ready(script):
     return runner.Ready(provider=FakeProvider(script), slot=slot, probe={"tool_mode": "native", "probe_digest": "sha256:p", "usable": True})
 
 
-def test_the_committed_fixture_lists_seven_live_and_three_dropped_tasks_with_40_hex_commits():
+def test_the_committed_fixture_lists_seven_live_and_four_dropped_tasks_with_40_hex_commits():
     doc = bench.load_tasks()
     live = [t for t in doc["tasks"] if t["status"] == "live"]
     dropped = [t for t in doc["tasks"] if t["status"] == "dropped"]
-    assert len(live) == 7 and len(dropped) == 3 and doc["schema"] == "arail.dev-bench/v1"
+    assert len(live) == 7 and len(dropped) == 4 and doc["schema"] == "arail.dev-bench/v1"
     for t in live:
         assert len(t["parent"]) == 40 and len(t["fix"]) == 40 and t["tests"] and t["fix_source"] and t["written_after_fix"] is True
         assert all(len(x["sha256"]) == 64 for x in t["tests"]) and t["acceptance"]["argv"]
