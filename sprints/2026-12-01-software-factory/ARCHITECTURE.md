@@ -290,6 +290,7 @@ PLAN(1 turn, read-only) -> ACT -> ACCEPT -all 0-> COMMIT -> VERIFY -ok-> PASS(0)
 ## Tech debt
 
 - **Added:** a second call path (`chat`) beside `complete` (D7 stays open elsewhere); a third model-config surface (dev slots) beside the registry and `model_defaults.yaml`; reliance on deprecated, macOS-only `sandbox-exec`; the bench depends on six sibling repos at pinned commits; `claude -p` fields unverified.
+- **Added, found by the S1 review and not anticipated above (BACKLOG SF11 to SF14):** the sandbox is a deny list over `$HOME` rather than an allowlist, with every mach service outside a short deny list still reachable under `(allow default)` (trigger: before any unattended run, S3); the bench's false-pass detector measures only test-file edits and one out-of-band rerun, not test gaming; the loop depends on Ollama's truncation behaviour being visible in its input count, and on a probe-measured density to notice it.
 - **Repaid:** the chat path forwards `messages`, `temperature` and `tools` and reports real input tokens (part of D7; fixes `core.py:316` for this path); per-call deadline is a parameter; a declared tool flag is replaced by a digest-keyed probe.
 - **Net:** slightly positive. Each added item gets a BACKLOG entry with its trigger before S1 merges.
 
