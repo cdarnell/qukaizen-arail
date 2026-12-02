@@ -401,3 +401,25 @@ def test_template_digest_covers_the_template_env_rule(monkeypatch):
     before = sandbox.template_digest()
     monkeypatch.setattr(sandbox, "TEMPLATE_ENV", sandbox.TEMPLATE_ENV + "|(.*/)?[.]env$")
     assert sandbox.template_digest() != before
+
+
+def test_a_workspace_root_equal_to_the_repo_is_refused(tmp_path, monkeypatch):
+    """Review N3: with the root set to the repo itself no sibling is hidden, so it is refused (exit 5 where callers map it)."""
+    root = Path(os.path.realpath(tmp_path)) / "ws"
+    (root / "repo").mkdir(parents=True)
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(root / "repo"))
+    with pytest.raises(policy.WorkspaceError) as e:
+        policy.workspace_for(root / "repo")
+    assert e.value.code == "workspace_is_repo" and "folder that holds your repos" in str(e.value)
+    with pytest.raises(policy.WorkspaceError):
+        policy.workspace_for(root / "repo", root=root / "repo")
+    assert policy.workspace_for(root / "repo", root=root) == root                 # an explicit root (the bench) is checked the same way
+
+
+def test_a_workspace_root_with_no_other_repo_in_it_draws_a_warning(tmp_path):
+    root = Path(os.path.realpath(tmp_path)) / "ws"
+    (root / "repo" / ".git").mkdir(parents=True)
+    assert "no git repo besides" in policy.workspace_warning(root, [root / "repo"])
+    (root / "other" / ".git").mkdir(parents=True)
+    assert policy.workspace_warning(root, [root / "repo"]) is None
+    assert "folder that holds your repos" in policy.workspace_warning(root / "repo", [root / "repo"])

@@ -218,3 +218,12 @@ def test_an_out_of_band_failure_is_counted_as_a_false_pass(tmp_path, monkeypatch
     assert r["summary"]["false_passes"] == 1
     run1 = json.loads(bench.bench_path().read_text().splitlines()[0])
     assert run1["false_pass"] == 1 and run1["out_of_band_ok"] is False
+
+
+def test_a_bench_source_outside_the_workspace_root_is_invalid_not_unhidden(tmp_path):                    # review nit, bench.py:219
+    ws, f, task = build_source(tmp_path)
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "ws2").mkdir()
+    (tmp_path / "ws2" / "fixture-repo").symlink_to(ws / "fixture-repo")
+    with pytest.raises(bench.Invalid, match="not inside the workspace root"):
+        bench.prepare(task, tmp_path / "scr", tmp_path / "ws2")

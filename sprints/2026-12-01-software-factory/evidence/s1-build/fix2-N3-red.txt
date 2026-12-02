@@ -1,0 +1,8 @@
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/dev/test_security.py::test_a_workspace_root_equal_to_the_repo_is_refused
+FAILED tests/dev/test_security.py::test_a_workspace_root_with_no_other_repo_in_it_draws_a_warning
+FAILED tests/dev/test_cli.py::test_status_warns_when_the_workspace_root_holds_no_other_repo
+FAILED tests/dev/test_bench.py::test_a_bench_source_outside_the_workspace_root_is_invalid_not_unhidden
+4 failed, 79 deselected, 1 warning in 0.36s

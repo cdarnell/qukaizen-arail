@@ -206,3 +206,18 @@ def test_status_prints_the_effective_allowlist_and_whether_it_is_the_default(tmp
     (tmp_path / "repos.yaml").write_text("repos: []\n")
     assert cli.main(["status"]) == 0
     assert "allowlist: lab/data/dev/repos.yaml" in capsys.readouterr().out
+
+
+def test_status_warns_when_the_workspace_root_holds_no_other_repo(tmp_path, monkeypatch, capsys):          # review N3
+    monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(tmp_path / "ws"))
+    e = H.make_env(tmp_path)
+    monkeypatch.setattr("arail.dev.policy.load_allowlist", lambda *a, **k: e.allow)
+    assert cli.main(["status"]) == 0
+    assert "warning: the workspace root holds no git repo besides" in capsys.readouterr().out
+    (e.ws / "sibling" / ".git").mkdir(parents=True)
+    assert cli.main(["status"]) == 0
+    assert "warning" not in capsys.readouterr().out
+    monkeypatch.setenv("ARAIL_DEV_WORKSPACE", str(e.repo))
+    assert cli.main(["status"]) == 0
+    assert "warning: the workspace root must be the folder that holds your repos" in capsys.readouterr().out

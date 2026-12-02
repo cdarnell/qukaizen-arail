@@ -78,6 +78,10 @@ def prepare(task: dict, scratch: Path, ws: Optional[Path] = None) -> Prepared:
     source = ws / task["repo"]
     if not (source / ".git").exists():
         raise Invalid(f"source repo not found at {source}")
+    try:
+        policy.workspace_for(source, ws)
+    except policy.WorkspaceError as exc:
+        raise Invalid(str(exc)) from exc
     clone = scratch / task["id"] / "repo"
     if clone.parent.exists():
         shutil.rmtree(clone.parent)

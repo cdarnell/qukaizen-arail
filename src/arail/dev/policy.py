@@ -64,14 +64,34 @@ def workspace_root() -> Path:
     return Path(os.getenv("ARAIL_DEV_WORKSPACE") or Path.home() / "ProJects")
 
 
-def workspace_for(repo_path: object) -> Path:
-    """The real workspace root, or ``WorkspaceError`` when ``repo_path`` (by realpath) is not inside it."""
-    ws = Path(os.path.realpath(workspace_root()))
+def workspace_for(repo_path: object, root: object = None) -> Path:
+    """The real workspace root (``root``, else ``workspace_root()``), or ``WorkspaceError`` when ``repo_path`` (by realpath) is not
+    strictly inside it. A root equal to the repo hides no sibling, so it is refused too (review N3)."""
+    ws = Path(os.path.realpath(root if root is not None else workspace_root()))
     rp = Path(os.path.realpath(str(repo_path)))
-    if rp != ws and ws not in rp.parents:
+    if rp == ws:
+        raise WorkspaceError("workspace_is_repo", f"the workspace root {ws} is the repo itself; the workspace root must be the folder "
+                             "that holds your repos (set ARAIL_DEV_WORKSPACE): with the repo as the root no sibling is hidden")
+    if ws not in rp.parents:
         raise WorkspaceError("outside_workspace", f"{rp} is not inside the workspace root {ws} (set ARAIL_DEV_WORKSPACE); "
                              "the sandbox cannot tell siblings from the repo without it")
     return ws
+
+
+def workspace_warning(root: object, repo_paths: list) -> Optional[str]:
+    """A line for ``dev status`` when the root hides nothing: it is a repo itself, or holds no git repo but the allowlisted ones."""
+    ws = Path(os.path.realpath(root))
+    repos = {Path(os.path.realpath(str(p))) for p in repo_paths}
+    if ws in repos:
+        return "the workspace root must be the folder that holds your repos (it is a repo itself, so no sibling is hidden)"
+    try:
+        for child in sorted(ws.iterdir())[:500]:
+            if child.is_dir() and (child / ".git").exists() and Path(os.path.realpath(child)) not in repos:
+                return None
+    except OSError:
+        pass
+    return ("the workspace root holds no git repo besides the allowlisted ones, so hiding siblings protects nothing; "
+            "set ARAIL_DEV_WORKSPACE to the folder that holds your repos")
 
 
 # ---- globs -----------------------------------------------------------------
