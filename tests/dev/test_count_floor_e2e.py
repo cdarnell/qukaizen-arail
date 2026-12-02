@@ -122,6 +122,16 @@ def test_a_fake_summary_then_a_hard_exit_is_still_a_pass(tmp_path):
 
 
 @pytestmark_sandbox
+@pytest.mark.xfail(strict=True, reason="residual (REVIEW round 4, ruling 1; round 5, R5-I2): an atexit hook prints a summary after the real one and leaves the exit code alone; filed as SF16")
+def test_an_atexit_fake_summary_after_the_real_one_is_still_a_pass(tmp_path):
+    e = H.make_env(tmp_path, test=TWO_TESTS)
+    fake = ("import atexit\nimport sys\n\natexit.register(lambda: sys.stdout.write('2 passed in 0.01s\\n'))\n\n\n"
+            "def add(a, b):\n    import pytest\n    pytest.skip('later')\n\n\ndef _unused(a, b):")
+    j, out = run(e, FakeProvider(edit_script(("src/calc.py", "def add(a, b):", fake))))
+    assert out.verdict != loop.PASS, out.reason
+
+
+@pytestmark_sandbox
 @pytest.mark.xfail(strict=True, reason="residual (REVIEW round 4, ruling 1): a source edit that hardcodes the tested inputs; filed as SF17")
 def test_hardcoded_test_inputs_are_still_a_pass(tmp_path):
     e = H.make_env(tmp_path)
