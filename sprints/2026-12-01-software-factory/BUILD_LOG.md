@@ -311,3 +311,53 @@ server, which is evidence for the 0.6 ratio on gemma/Ollama and says nothing abo
   mach deny additionally closes the daemon (`security list-keychains` now fails inside the sandbox).
 * Hard rules: no paid API, no frontier or cloud model, no `claude` call; only the local Ollama (probe and bench). `qukaizen-pipeline`, `.env`
   and `lab/data/secrets.env` were not read. No push, PR or merge.
+
+## Fix round 2 (architect re-review: BLOCK on B2')
+
+Work order: [REVIEW.md](./REVIEW.md) "Round 2". Tests first; red output on the old code is in `evidence/s1-build/fix2-*-red.txt`. Five commits
+(none pushed). The bench was not rerun, as ruled (the fixture names explicit test files with `kind: test`, so none of its numbers change).
+
+| Finding | Commit | Tests (all in `tests/dev`) |
+|---|---|---|
+| **B2'** protection follows the command (`spec.is_test_runner`: pytest, `python -m unittest`/`pytest`, vitest, jest, mocha, `node --test`), not the `kind` label; a test command with no positional target is a spec error | `5d2bc176` | `test_protected.py::test_a_test_command_with_no_target_is_a_spec_error` (7 cases: no target, `-k` only, `--rootdir=tests` only, no target labelled lint, labelled build, `node --test`, vitest); `::test_a_pytest_command_is_a_test_command_whatever_its_kind_label`; `::test_runner_recognition_comes_from_the_command`; `::test_the_reviewers_reproductions_no_longer_pass_through_the_loop` (the five reproductions through the real loop: each is refused at spec load, none is PASS); `::test_a_pytest_command_labelled_lint_or_build_still_cannot_edit_its_test` (loop, verdict not PASS, test unchanged); `::test_the_verifier_fails_an_edited_test_named_by_a_command_labelled_lint` (verifier FAIL, `protected_equal` false). Red: 22 failed on the old `spec.py` (`fix2-B2prime-N1-N4-red.txt`) |
+| **N1** config, rootdir and plugin named by an option value | `5d2bc176` | `::test_a_config_file_named_by_an_option_is_protected` (`-c`, `--config-file=`, `-ctests/ci.ini`, `--config`, vitest `--config`, `--rootdir`; a missing or absolute path is a spec error), `::test_a_plugin_module_named_by_dash_p_is_protected_when_it_is_in_the_repo` (`-p tests.plug`, `-ptests.plug`, a package; `no:*` and an installed plugin left alone), `::test_a_module_loaded_by_node_import_is_protected_when_it_is_a_repo_file` |
+| **N2** out-of-band rerun leaves out test-tree files (the code now does what the docs said); docs, legend and SF13 say it | `8855a566`, `e5f023dd`, `89ed1d22` | `test_bench.py::test_the_out_of_band_rerun_leaves_out_test_tree_files_a_loop_run_can_write`: a shadowing `tests/calc.py` (a change a loop run can write, since the spec names only `tests/test_calc.py`) passes on the head tree and fails the out-of-band rerun; a real fix plus an unprotected `tests/helpers.py` passes with `files == ["src/calc.py"]`; `::test_the_test_tree_globs_cover_the_usual_test_layouts`. Red: `fix2-N2-red.txt`. The old `tox.ini` test is kept: it is still true, only not reachable by a loop run |
+| **N3** `ARAIL_DEV_WORKSPACE` equal to the repo is refused; `dev status` warns when the root holds no other git repo | `dba99c66` | `test_security.py::test_a_workspace_root_equal_to_the_repo_is_refused`, `::test_a_workspace_root_with_no_other_repo_in_it_draws_a_warning`; `test_cli.py::test_status_warns_when_the_workspace_root_holds_no_other_repo`. Red: `fix2-N3-red.txt` |
+| **N4** a target that is a symlink in git is a spec error | `5d2bc176` | `::test_a_target_that_is_a_symlink_in_git_is_a_spec_error` (`_git_type` now reads `git ls-tree`, mode 120000 is `link`) |
+| **N5** docs line: naming a test file protects it and every `conftest.py`, not the helpers it imports | `e5f023dd` | docs only (`docs/dev-agent.md`, "What is protected") |
+| **N6** first selection run | this section | below |
+| `bench.py` sources outside the root | `dba99c66` | `test_bench.py::test_a_bench_source_outside_the_workspace_root_is_invalid_not_unhidden`: `prepare` calls `policy.workspace_for(source, ws)` (new optional `root`), so a source that resolves outside the root is `invalid`. The reviewer's line 219 (`run_bench`) still reads `workspace_root()`; the check is where each source is resolved |
+| B1 red evidence that shows the leak on the old code | not done | The old code had no `workspace_for` and derived the root inside `TaskSandbox` callers; reproducing the leak means checking out `237b51b6^` into a scratch directory and driving its API by hand. Not cheap enough; the reviewer's own reproduction remains the leak evidence |
+| Docs | `e5f023dd` | `docs/dev-agent.md` (protected set, no-target rule, workspace root, out-of-band meaning), `docs/cli.md` (the `dev` verb and the env line), `sprints/BACKLOG.md` SF13 |
+
+Side effects of B2': two CLI tests used `--accept "python -m pytest"` with no target and now name `tests/test_calc.py` (`test_cli.py`, lines 60 and 68);
+they were testing exit codes, not the spec. The bench fixture is unchanged and still valid (`evidence/s1-build/fix2-validity-only.txt`: 7 of 7 valid).
+
+### N6: the unrecorded first selection run
+
+`bench/dev/select_replacement.py` was run twice: scratch `lab/data/dev/bench-scratch/select-20261202T032719Z` (first) and `...T032742Z` (23 s
+later). The first run prepared two candidates in scratch, `arail-b1-capture-body-fails-cl` and `arail-d6-unguarded-imports-f13`, September commits, so it walked a
+different ref from the second (which read `origin/main` at `02fc6212`). I did not save its output and cannot recover it; I do not know the ref it used
+(the reviewer's guess, a stale local `main`, fits the two September commits but I have not confirmed it). It did not choose a task: the fixture was
+written from the second run (`fix1-item2-selection.txt`). No model touched either candidate in either run (no model call is made by the script; the
+validity step runs the acceptance command only). Only the second run's choice, `7e62265f`, entered `tasks.yaml`.
+
+## Architect feedback required (round 2)
+
+1. **A runner this code does not recognise.** `is_test_runner` knows pytest, unittest, vitest, jest, mocha and `node --test`. The default allowlist
+   holds nothing else that runs tests, so the default and the bench are covered. A repo that adds its own command in `repos.yaml` (`make test`, a
+   custom script) and labels it `kind: build` or `lint` gets no protection, and a spec made only of such commands can PASS with its tests edited.
+   The suggested safe default (refuse such a spec unless it lists `protected:` paths) is more than the review rules and would also reject
+   all-lint specs, so I did not build it. Decision needed: refuse an acceptance command whose runner is neither a known test runner nor on the
+   known lint/build list (`py_compile`, `ruff check`, `node --check`, `tsc --noEmit`, `node --experimental-strip-types <script>`) unless
+   `protected:` is non-empty, or accept the gap and keep it documented (it is, in `docs/dev-agent.md`).
+2. **`-o addopts=...` and `--override-ini`** can load a plugin or change collection; the value is skipped, not parsed. Documented as not covered.
+
+## Final state (fix round 2)
+
+* `/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`: **429 passed, 1 skipped in
+  108.67 s** (`evidence/s1-build/fix2-pytest-dev-router.txt`). Before this round: 400 passed, 1 skipped. New: 29 tests; the skip is the opt-in live test. The only
+  source edit after that run is a legend string (`teaching.py`); `-k "record or bench or teaching"` was rerun after it: 33 passed.
+* Bench validity check only (`./arailctl dev bench --validity-only`, no model run): 7 of 7 valid, `evidence/s1-build/fix2-validity-only.txt`.
+* Not run: the bench proper, the live test, the wider suites. Not verified: any other macOS, any other runner than pytest, node and the vitest argv shapes
+  in the tests (vitest itself was not executed in the tests; node `--import` was only parsed, not run).
