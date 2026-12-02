@@ -84,8 +84,15 @@ def _parse_entry(tier: str, raw: dict) -> Slot:
     if not _ENDPOINT.match(endpoint):
         raise SlotError(f"slots.{tier}.endpoint: {endpoint!r} is not of the form http://127.0.0.1:<port>/<path> (host localhost, 127.0.0.1 or "
                         "[::1]; no userinfo, backslash, query, fragment or space: parsers disagree on those, and S1 is local only)")
-    if _client_host(endpoint) not in {h.strip("[]") for h in _LOOPBACK}:
-        raise SlotError(f"slots.{tier}.endpoint: the HTTP client would connect to {_client_host(endpoint)!r}, not a loopback address")
+    port = _ENDPOINT.match(endpoint).group("port")
+    if port is not None and not 1 <= int(port) <= 65535:
+        raise SlotError(f"slots.{tier}.endpoint: port {port} is out of range (1 to 65535)")
+    try:
+        client_host = _client_host(endpoint)
+    except Exception as exc:  # noqa: BLE001 - urllib3's LocationParseError and anything else its parser raises: a refusal, not a traceback
+        raise SlotError(f"slots.{tier}.endpoint: the HTTP client cannot parse {endpoint!r} ({type(exc).__name__})") from exc
+    if client_host not in {h.strip("[]") for h in _LOOPBACK}:
+        raise SlotError(f"slots.{tier}.endpoint: the HTTP client would connect to {client_host!r}, not a loopback address")
     model = str(raw.get("model") or "")
     if not model:
         raise SlotError(f"slots.{tier}.model: required")

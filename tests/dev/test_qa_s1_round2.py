@@ -317,7 +317,6 @@ def test_r2_m1_the_plain_loopback_forms_are_accepted(ep):
     assert _slot(ep).endpoint == ep
 
 
-@pytest.mark.xfail(strict=True, reason="QA2-L7: a 5-digit port above 65535 passes the regex and urllib3's LocationParseError escapes as a traceback")
 def test_r2_l7_an_out_of_range_port_is_a_slot_error_not_a_traceback():
     with pytest.raises(SlotError):
         _slot("http://127.0.0.1:99999/v1")
