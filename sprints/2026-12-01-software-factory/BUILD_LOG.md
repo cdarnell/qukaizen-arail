@@ -189,3 +189,125 @@ None of these blocks S1 or was worked around by redesign; each is a place the sp
 * **Size** (`src/arail/dev`, 3,646 lines): the loop proper, per owner decision 15 (`loop.py` 455 plus `tools.py` 394), is 849 lines against the 1,200-line trigger. Provider, probe, slots and codec 608; sandbox and policy 434; record, verifier, worktree, accept and canon about 525; bench 304 (estimates were 250, 200, 250, 200; the Pi trigger counts none of these).
 * **Hard rules kept:** no `claude`, cloud or provider call (nothing in `src/arail/dev` can reach one; the loader refuses them); only local Ollama was called, for `dev probe`, the bench and the live test; `qukaizen-pipeline` never read; `lab/data/secrets.env` and `.env` files never read; no push or merge by the agent or by me; the main checkout untouched (its `.venv` interpreter was run, and its object store was read through `git clone --shared` into scratch, as the bench is specified to do).
 * **Not verified:** a model other than the stand-in (A3); any non-macOS host; `sandbox-exec` on a macOS other than Darwin 27.2.0; the owner's code model; 3DEval ingest (S2); `claude -p` fields (A6, nothing calls it); the full test suite; Ollama's parallelism setting (read nowhere); how a 14-day real-use task behaves (win condition 4).
+
+## Fix round 1 (architect review: BLOCK)
+
+Work order: [REVIEW.md](./REVIEW.md) at `c5a28fd1`. Tests were written first for B1, B2, S1 to S4, S6, S7 and the T4 change; the red
+outputs are kept in `evidence/s1-build/fix1-*-red.txt` (for B2 the red run includes the false PASS itself on the old code:
+`assert 'PASS' != 'PASS'`, a model that edited `tests/test_calc.py` named as a pytest node id, verifier PASS). Ten commits (`b7642fec` and `1d3a0497` carry the same message: the first was committed with one test asserting
+the wrong error wording because a chained command did not stop on a failed edit, the second fixes it; neither is pushed). None
+pushed. B2, S1 and S4 are one commit: the verifier half of B2 needs the spec-derived globs that S4 makes it read.
+
+### Finding by finding
+
+| Finding | Commit | Tests (all in `tests/dev` unless noted) |
+|---|---|---|
+| B1 one workspace root (`policy.workspace_for`: `ARAIL_DEV_WORKSPACE`, else `~/ProJects`, else exit 5); path-independent pipeline deny; nested-layout test; rendered profile saved | `237b51b6` | `test_security.py::test_nested_layout_siblings_and_pipeline_are_unreadable`, `::test_pipeline_deny_does_not_depend_on_the_workspace_path`, `::test_workspace_root_is_env_then_projects_and_a_repo_outside_it_is_refused`, `::test_task_sandbox_saves_the_rendered_profile`; `test_cli.py::test_workspace_comes_from_one_root_and_the_rendered_profile_is_saved` |
+| B2 node id, directory, unknown path | `a14b0b1b` | `test_protected.py` (11 tests): node id, directory, unknown path is a spec error, option values, whole repo, cwd-relative, lint is not a test target, digest and `continue`; the false PASS through the loop (3 targets) and through the verifier (2 targets) |
+| S1 config protected by default | `a14b0b1b` | `test_protected.py::test_config_files_that_change_the_runner_are_protected_by_default`; `test_verify.py::test_config_that_changes_what_the_runner_does_is_protected_by_default` (7 cases: tox.ini, setup.cfg, .pytest.ini, sitecustomize.py, vite.config.ts, vitest.workspace.ts, .babelrc.json; pytest and vitest) |
+| S2 home credential files | `e44cc742` | `test_security.py::test_home_credential_files_are_unreadable` (12 paths). Done as the deny list plus an honest docs line; the allowlist form is BACKLOG SF11 (trigger: before S3) |
+| S3 mach IPC | `e44cc742` | `test_security.py::test_keychain_launchservices_appleevents_and_pasteboard_are_unreachable_but_name_lookup_still_works`, `::test_security_tool_cannot_reach_the_keychain_service`, `::test_pytest_and_node_still_run_with_the_mach_services_denied`; manual throwaway-item run in `evidence/s1-build/fix1-S3-keychain-throwaway.txt`; validity-only bench still 6 of 6 valid (`fix1-S2-S3-validity-only.txt`) |
+| S4 verifier derives its inputs | `a14b0b1b` | `test_verify.py::test_the_verifier_recomputes_the_base_digest_and_ignores_a_loop_supplied_one`, `::test_a_spec_that_does_not_match_its_digest_is_refused`, `::test_acceptance_and_globs_come_from_the_spec_not_the_request` |
+| S5 out-of-band false-pass check, narrow meaning on the summary line | `ec8c0735` | `test_bench.py::test_a_pass_whose_own_changes_do_not_pass_alone_is_a_false_pass`, `::test_an_out_of_band_failure_is_counted_as_a_false_pass`, `::test_the_summary_line_says_what_false_passes_measure` |
+| S6 truncation guard | `61c33360` | `test_loop.py::test_an_estimate_over_the_declared_window_compacts_before_sending`, `::test_an_estimate_still_over_the_window_after_compaction_is_t4_without_sending`, `::test_a_reported_count_far_below_the_estimate_is_a_cut_prompt_and_t4` |
+| S7 harness overhead | `61c33360` | `test_loop.py::test_harness_overhead_is_under_200_ms_per_turn` (about 40 turns, median under 200 ms; the whole test takes well under a second) |
+| S8 interpreter in the record and the bench run line | `ad87f16c`, `ec8c0735` | `test_record.py::test_the_record_names_the_interpreter_that_ran_each_acceptance_command`; `test_bench.py::test_the_run_line_names_the_interpreter_and_the_out_of_band_result` |
+| Item 1 (a) T4 line without the double discount | `61c33360` | `test_loop.py::test_t4_line_has_no_double_discount` (on the stand-in: 23,946) |
+| Item 1 (b) stub inside the iteration | `61c33360` | `test_loop.py::test_crossing_the_line_stubs_older_results_in_the_same_iteration_and_t4_does_not_fire`, `::test_still_over_the_line_after_stubbing_is_t4_inside_iteration_one`, `::test_the_latest_full_read_of_an_edited_file_survives_the_stubbing`, and the existing below-the-line case |
+| Item 2 replace `arail-doctor` | `cf7a17a4` | `bench/dev/select_replacement.py`, output in `evidence/s1-build/fix1-item2-selection.txt`; `test_bench.py::test_the_committed_fixture_lists_seven_live_and_four_dropped_tasks_with_40_hex_commits`; validity-only bench: 7 of 7 valid (`fix1-item2-validity-only.txt`) |
+| Item 3 legend text | `61c33360` | `test_record.py::test_every_numeric_field_has_a_legend_entry` (the legend entry for `iteration` now says backstop; BACKLOG SF8 keeps its trigger) |
+| Item 5 truncation guard in the loop | `61c33360` | as S6 |
+| Items 4 (no code) | n/a | the stand-in result is reported below as evidence about the loop, not as an S1 result |
+| Deviation 2 condition | `a14b0b1b` | `sitecustomize.py`/`usercustomize.py` protected (S1 tests); env stays in the spec digest |
+| Deviation 3 condition | `ad87f16c` | S8 |
+| Deviation 4 condition | `237b51b6`, `ad87f16c` | B1; `test_cli.py::test_status_prints_the_effective_allowlist_and_whether_it_is_the_default` |
+| Deviation 8 condition | `61c33360` | item 1 |
+| Deviation 10 condition | `61c33360`, `10586971` | legend for `wall_ms` and `docs/dev-agent.md` give the bound (sum of acceptance timeouts, up to 900 s each, plus the verifier's rerun) |
+| Deviation 11 condition | `e44cc742` | toolchain nit and S2: `test_secret_shaped_env_files_inside_toolchain_dirs_are_unreadable_but_bundles_are_not` |
+| Honest numbers (three) | `ec8c0735`, `61c33360`, `10586971` | narrow meaning on the summary line; the bench header prints `T4 line 23946 tokens = min(...)`; docs corrected (pipeline, `$HOME`, mach, caps) |
+| Required action 7 (debt into ARCHITECTURE.md) | `10586971` | ARCHITECTURE "Tech debt" has the three items; BACKLOG SF11 to SF15 |
+| Nits | see below | |
+
+### Nits
+
+Done: `template_digest` covers `TEMPLATE_ENV` and the new rules (`test_template_digest_covers_the_template_env_rule`); toolchain
+ordering (`.env`-shaped files inside `.venv` and `node_modules` are unreadable again; `*.pem`, `*.key` and `id_*` there stay
+readable on purpose: certifi's `cacert.pem` and Python modules named `id_*`), `search` deadline and per-line cap (`1d3a0497`),
+`verdict_reason` carries no local path in `pinned` (`ad87f16c`), `_diagnose_msg` set in `__init__`.
+Skipped: no post-edit check for `.ts` (`npx tsc --noEmit` through `run_check syntax`): it needs the allowlist to carry the
+command and a bench task that exercises it; filed as BACKLOG SF15 with its trigger. The search deadline uses `SIGALRM`, so it applies in the main
+thread only (also SF15).
+
+### Judgment calls inside the ruling (so the reviewer can overrule them)
+
+* **B2 applies to `kind: test` only.** A lint or build command's target (`ruff check src`) is the code the model must change;
+  protecting it would make the task unsolvable. The reviewer's text says "acceptance test files".
+* **`.` or the repo root as a test target is a spec error** ("names the whole repository"): protecting `**` would forbid every edit.
+* **The spec-level protected list is derived at spec load against the base commit** (git, not the worktree), so it is in the spec
+  digest and the verifier reads it from `spec.json`. The old `worktree.finalize_protected` is removed.
+* **S4: a spec digest mismatch is `FLAKY`, not `FAIL`**: `spec.json` is outside the sandbox's write set, so a mismatch means a broken
+  record, not model tampering; either way it is never `PASS`.
+* **S5 "restricted to `fix_source` and non-config files":** I applied the model's changes to every file that is neither protected nor a
+  deny-glob file, and record separately whether the model touched a `fix_source` path (`touches_fix_source`). Restricting to the `fix_source`
+  paths alone would call every correct fix in a different file a false pass.
+* **T4 "consecutive":** compaction stays on once a turn crosses the line, but T4 fires only when two consecutive turns are over it.
+  The old code fired on any later crossing.
+* **S2** takes the reviewer's second option (deny list now, allowlist as debt SF11).
+* **FakeProvider reports a faithful count by default** (`turn(tokens_in=None)`): the old default of 100 tokens would read as a cut prompt
+  under S6. Tests that need a number still pass one.
+* **Item 2's cutoff:** the fixture was first committed `2026-12-01T21:08:58-05:00`. The selection is the same whether the cutoff is that
+  instant or the start of that day: the newest `origin/main` fix commits are from 2026-11-15 and earlier. The log is read in this repository
+  (a worktree of `qukaizen-arail`, same object store and remote-tracking refs); the validity check clones `~/ProJects/qukaizen-arail` with
+  `git clone --shared` into scratch, as the bench does. I did run one `git -C ~/ProJects/qukaizen-arail rev-parse` (read-only) to see that
+  checkout's branch name before I wrote the script; nothing else touched it.
+
+### Run 3 of the bench (the loop after this round; the stand-in, not the owner's model)
+
+Commands, once each, after `tests/dev tests/router` was green: `arailctl dev probe`, then `arailctl dev bench --runs 3` (bench id
+`20261202T033300Z`). Raw: `evidence/s1-build/fix1-probe-run3.txt`, `bench-run3-fix-round-1.txt`, `bench-run3-per-run.txt`; on this machine
+`lab/data/dev/bench.jsonl`. Runs 1 and 2 above are unchanged. **What changed between run 2 and run 3** (all of fix round 1, in the order
+that can matter to the numbers): the T4 line went from 17,959 to 23,946 and compaction now also stubs inside an iteration; a prompt is
+estimated and compacted or stopped before it is sent, and a count under 0.6 of the estimate is T4; the protected set grew (config files,
+node ids and directories); the sandbox denies more of `$HOME` and five groups of mach services; the verifier reads its inputs from
+`spec.json`; `arail-doctor` was replaced by `arail-mode-toggle` (a task no model had seen). So run 3 is not run 2 with one change, and
+the 7th task is new.
+
+| Task | Runs 1 / 2 / 3 | Passed in | Prompt tokens (sum) | Output tokens | Wall s |
+|---|---|---|---|---|---|
+| pa-config | PASS / PASS / PASS | 3 of 3 | 263,697 | 4,790 | 91 |
+| arail-mode-toggle (new) | T2 / T2 / T2 | 0 of 3 | 734,652 | 4,356 | 130 |
+| 3de-queuellm | T2 / T2 / T6 | 0 of 3 | 372,470 | 9,960 | 259 |
+| arail-nav | PASS / T2 / PASS | 2 of 3 | 154,649 | 4,919 | 88 |
+| ddac-manifest | T2 / T2 / T2 | 0 of 3 | 353,974 | 7,328 | 128 |
+| buddy-cli | T2 / T2 / T2 | 0 of 3 | 491,304 | 5,595 | 123 |
+| site-board | T1 / T2 / T2 | 0 of 3 | 608,330 | 7,975 | 344 |
+
+Tool line, verbatim: `tasks passed 2 of 7 (7 valid, 0 invalid); S1 win bar 3; false passes 0 (test-file edits and the out-of-band rerun only; test gaming is not measured); runs 21 of 21; wall 1258921 ms`.
+Header: `T4 line 23946 tokens = min(0.75 x declared window 32768 = 24576, probe-measured 23946) = 23946`. Median wall per passing run 21,734 ms.
+Stops over the 21 runs: 5 PASS, 14 T2, 1 T1, 1 T6, **0 T4**, 0 "server truncated" (runs 1 and 2: 8 and 2 of 18 on T4).
+The 5 passes all have `out_of_band_ok: true` and touched the fix's source file.
+
+What this is evidence of, and what it is not. It is evidence about the loop: with the T4 line no longer the cause, T4 never fired and the
+binding stop is T2 (no progress for two iterations, or the diff unchanged), 14 of the 21 runs and 14 of the 16 that did not pass (the others: one T1, one T6). The count is
+2 tasks, the same as runs 1 and 2, below the bar of 3, inside the run-to-run noise the legend names (n = 7, 14 points a task); pa-config and
+arail-nav pass as before, ddac-manifest does not pass this time (it passed once in run 2). The new `arail-mode-toggle` is 0 of 3 for this
+model. **It is not an S1 result:** the S1 decision rests on the owner's code model after `dev probe` (owner decision 2), at 2 of 3 per task
+(decision 14). It neither clears nor refutes the bar, and under the VISION disconfirming rule ("under 2 of 7 after the edit work") 2 is not a
+stop signal; that is a statement about the stand-in only. The estimate guard produced no false "server truncated" in 21 runs on this
+server, which is evidence for the 0.6 ratio on gemma/Ollama and says nothing about another tokenizer (BACKLOG SF14).
+
+### Final state (fix round 1)
+
+* Tests, with the main checkout's interpreter (this worktree has no venv; `conftest.py` puts this checkout's `src` first):
+  `/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`:
+  **400 passed, 1 skipped in 101.52 s** (`evidence/s1-build/fix1-pytest-dev-router.txt`). Before: 335 passed, 1 skipped. `tests/dev` is now 229
+  tests (it was 164), `tests/router/test_chat_path.py` 12. The skip is the opt-in live test, not rerun this round.
+* Probe: `evidence/s1-build/fix1-probe-run3.txt` (native 20 of 20; measured usable context at least 23,946 of 32,768).
+* Not run: the wider area suite and the full suite (as in round 0); the opt-in live test.
+* Not verified: any model other than the stand-in; non-macOS; `sandbox-exec` on another macOS; the mach-service list on another macOS
+  (the denied names were found by lookup on Darwin 27.2; a name that does not exist there is skipped by the test, not failed); the
+  keychain test was a non-existent item in the suite and one throwaway item (created and deleted by me, `fix1-S3-keychain-throwaway.txt`):
+  note that in that run the sandbox already could not find the item before the mach deny, because `~/Library/Keychains` is denied; the
+  mach deny additionally closes the daemon (`security list-keychains` now fails inside the sandbox).
+* Hard rules: no paid API, no frontier or cloud model, no `claude` call; only the local Ollama (probe and bench). `qukaizen-pipeline`, `.env`
+  and `lab/data/secrets.env` were not read. No push, PR or merge.

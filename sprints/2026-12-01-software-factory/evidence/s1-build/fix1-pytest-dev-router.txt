@@ -1,0 +1,5 @@
+          
+    @app.on_event("shutdown")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+400 passed, 1 skipped, 21 warnings in 101.52s (0:01:41)
