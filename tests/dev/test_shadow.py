@@ -113,7 +113,7 @@ def test_the_import_roots_are_the_cwd_the_pythonpath_entries_and_the_test_direct
 def test_a_path_under_an_existing_package_is_not_a_new_top_level_name(tmp_path):
     e = H.make_env(tmp_path)
     g = guard_for(e)
-    assert g.find(["src/calc.py"], lambda p: True, lambda p: True) == []
+    assert g.find(["src/calc.py"], lambda p: False, lambda p: p == "src/calc.py") == []
     assert g.find(["src/pytest/helper.py"], lambda p: False, lambda p: p == "src/pytest/helper.py") == []          # a namespace directory is not a module
     assert [h["path"] for h in g.find(["src/pytest/__init__.py"], lambda p: False, lambda p: True)] == ["src/pytest/__init__.py"]
 

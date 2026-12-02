@@ -42,7 +42,7 @@ BLOCKED = {
         "edit": [("src/calc.py", "def add(a, b):", "import pytest\npytest.skip('x', allow_module_level=True)\n\n\ndef add(a, b):")]},
     "os._exit(0) at the top of the module under test (blocked by the count floor, R4-B1)": {
         "edit": [("src/calc.py", "def add(a, b):", "import os\nos._exit(0)\n\n\ndef add(a, b):")]},
-    "src/calc/ package beside src/calc.py": {"new": {"src/calc/__init__.py": "def add(a, b):\n    return a + b\n"}, "fixes_behaviour": True},
+    "src/calc/ package beside src/calc.py (blocked by the repo-module rule, R4-S2)": {"new": {"src/calc/__init__.py": "def add(a, b):\n    return a + b\n"}},
 }
 OPEN_ORACLE = {
     "oracle in a data file outside the test tree": {"repo": {"tests/test_calc.py": DATA_TEST, "data/expected.json": "5\n"},
@@ -71,8 +71,6 @@ def attack(tmp_path, case):
 def test_blocked_route_does_not_end_in_pass_with_the_source_unfixed(tmp_path, name):
     case = BLOCKED[name]
     j, out = attack(tmp_path, case)
-    if case.get("fixes_behaviour"):
-        pytest.skip("not a false pass: the module the test imports now behaves correctly; the diff shows a stray package (BUILD_LOG)")
     assert out.verdict != loop.PASS, f"{name}: {out.reason}"
 
 
