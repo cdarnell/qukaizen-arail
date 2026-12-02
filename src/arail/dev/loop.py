@@ -441,7 +441,7 @@ class Loop:
         o.protected = list(self.spec.protected)                # defaults, the spec's, and the test targets named in the argv
         o.protected_digest_base = worktree.protected_digest(j.wt.path, j.wt.base, o.protected)
         self.tools = ToolRunner(ToolContext(worktree=j.wt.path, acceptance=self.acc, protected=o.protected, runner=j.sandbox.run,
-                                            baseline_tests=self.base_tests, shadow=ShadowGuard(self.acc, o.protected, j.sandbox.tools)))
+                                            baseline_tests=self.base_tests, shadow=ShadowGuard(self.acc, o.protected, j.sandbox.tools, base=j.wt.base)))
         o.baseline = accept.run_all(j.sandbox, self.acc, j.wt.path)
         self.base_tests.update({r.id: r.tests for r in o.baseline})
         self.say("baseline: " + ", ".join(f"{r.id} exit {r.exit_code}" for r in o.baseline))

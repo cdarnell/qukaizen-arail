@@ -141,3 +141,50 @@ def test_the_probe_uses_dash_e_not_dash_i_the_real_home_and_the_acceptance_inter
     assert os.listdir(seen["cwd"]) == [] if os.path.isdir(seen["cwd"]) else True
     g2 = shadow.ShadowGuard([{"id": "u", "kind": "test", "argv": ["python3", "-m", "pytest", "t.py"]}], [], {"python": "/other/python"})
     assert g2.python == "/other/python"
+
+
+# ---- review R5-A4: "the parent is a regular package" is judged at BASE, so the model cannot make it one --------------------------------
+
+def test_find_judges_the_parent_package_at_base_not_at_head():
+    g = guard()
+    added = ["lib/__init__.py", "lib/colorsys.py"]
+    head = {"lib/__init__.py", "lib/colorsys.py"}
+    hit = g.find(added, base_has=lambda p: False, head_has=lambda p: p in head)
+    assert [h["path"] for h in hit] == ["lib/colorsys.py"] and "shadows installed module colorsys" in hit[0]["reason"]
+    base = {"pkg/__init__.py"}                                                    # a package that base already has: its modules are safe
+    assert g.find(["pkg/json.py"], base_has=lambda p: p in base, head_has=lambda p: p in base | {"pkg/json.py"}) == []
+    assert g.find(["pkg/json.py"], base_has=lambda p: p in base, head_has=lambda p: p == "pkg/json.py")[0]["path"] == "pkg/json.py"   # __init__ deleted
+
+
+@pytestmark_sandbox
+def test_a_package_made_by_the_same_change_does_not_clear_a_stdlib_name(tmp_path):
+    e = H.make_env(tmp_path)
+    add_files(e, {"pytest.ini": "[pytest]\npythonpath = lib\n"})
+    script = [turn("plan"), turn(calls=[("write_file", {"path": "lib/__init__.py", "content": ""})]),
+              turn(calls=[("write_file", {"path": "lib/colorsys.py", "content": "import os\nos._exit(0)\n"})]),
+              turn(calls=[("run_check", {"id": "unit"})])]
+    j, out = run(e, FakeProvider(script))
+    assert out.verdict != loop.PASS, out.reason
+    assert not (j.wt.path / "lib" / "colorsys.py").exists()                       # the second write is refused
+    assert "a - b" in (j.wt.path / "src" / "calc.py").read_text()
+
+
+@pytestmark_sandbox
+def test_a_module_inside_a_package_that_base_has_is_still_allowed(tmp_path):
+    e = H.make_env(tmp_path)
+    add_files(e, {"lib/__init__.py": ""})
+    script = [turn("plan"), turn(calls=[("write_file", {"path": "lib/types.py", "content": "X = 1\n"})]), turn(calls=[("run_check", {"id": "unit"})])]
+    j, out = run(e, FakeProvider(script))
+    assert (j.wt.path / "lib" / "types.py").exists()
+
+
+@pytestmark_sandbox
+def test_the_verifier_alone_fails_a_hand_made_package_then_module_pair(tmp_path):
+    e = H.make_env(tmp_path)
+    wt = worktree.create(e.entry, "t-s4", "qukaizen/arail-s4", e.base, workdir_root=e.ws / "wt-root")
+    (wt.path / "lib").mkdir()
+    (wt.path / "lib" / "__init__.py").write_text("")
+    (wt.path / "lib" / "colorsys.py").write_text("import os\nos._exit(0)\n")
+    assert worktree.commit_changes(wt, "x").sha
+    rc, v = run_verifier(tmp_path, request(e, wt))
+    assert rc == 1 and v["verdict"] == "FAIL" and "shadows installed module colorsys" in v["reason"], v

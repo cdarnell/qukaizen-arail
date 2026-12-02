@@ -1,0 +1,5 @@
+E       AssertionError: {'baseline_tests': {'unit': {'failed': 1, 'passed': 0}}, 'changed_non_source': [], 'clean': True, 'count_floor': {'unit': 'n/a (exit 1)'}, ...}
+FAILED tests/dev/test_round4_shadow.py::test_find_judges_the_parent_package_at_base_not_at_head
+FAILED tests/dev/test_round4_shadow.py::test_a_package_made_by_the_same_change_does_not_clear_a_stdlib_name
+FAILED tests/dev/test_round4_shadow.py::test_the_verifier_alone_fails_a_hand_made_package_then_module_pair
+3 failed, 18 passed, 1 warning in 14.25s

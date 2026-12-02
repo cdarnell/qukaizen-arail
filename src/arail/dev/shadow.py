@@ -7,7 +7,7 @@ write tool and failed by the verifier when its top-level module name, under any 
 library module, an installed one, or the module a ``python -m`` command runs. A path with a ``node_modules`` component is refused too.
 
 Round 4 adds two rules. R4-S1: an added ``X.py`` (or new package ``X/__init__.py``) anywhere in the tree whose parent directory is not a
-regular package is refused when ``X`` is such a name, wherever it sits, because pytest's package basedir, a ``pythonpath`` ini key or an editable
+regular package at BASE (a package the same change makes does not count, review R5-A4) is refused when ``X`` is such a name, wherever it sits, because pytest's package basedir, a ``pythonpath`` ini key or an editable
 install can put any directory on the path. R4-S2: a new top-level module whose name is an existing repo module under any import root is refused.
 
 The probe runs the acceptance interpreter (the one the first python command resolves to) as ``python -E`` in an empty temporary directory,
@@ -99,7 +99,8 @@ def _module_names(acceptance: list[dict]) -> set[str]:
 
 
 class ShadowGuard:
-    def __init__(self, acceptance: list[dict], protected: list[str], tools: Optional[dict] = None) -> None:
+    def __init__(self, acceptance: list[dict], protected: list[str], tools: Optional[dict] = None, base: Optional[str] = None) -> None:
+        self.base = base                       # the commit the task starts from: "is a regular package" is judged there (review R5-A4)
         self.roots = _roots(acceptance, protected)
         self.run_names = _module_names(acceptance)
         first = next((a["argv"][0] for a in acceptance if a.get("argv") and re.fullmatch(r"python[0-9.]*", os.path.basename(a["argv"][0]))), "python")
@@ -188,16 +189,23 @@ class ShadowGuard:
         out = []
         for p in sorted(added):
             why = self.reason(p, new_package=new_package, exists=lambda q: base_has(q) and head_has(q),
-                              has_init=lambda d: head_has(f"{d}/__init__.py"))
+                              has_init=lambda d: base_has(f"{d}/__init__.py") and head_has(f"{d}/__init__.py"))
             if why:
                 out.append({"path": p, "reason": why})
         return out
 
     def refuses_new_file(self, rel: str, worktree) -> Optional[str]:
         """The write tool's early refusal: ``rel`` does not exist yet. A new top-level directory, or an ``__init__.py`` made directly in
-        one, counts as a new package."""
+        one, counts as a new package. A directory is a regular package only if base has its ``__init__.py`` (and it is still there): a package
+        the same change makes does not clear a stdlib name (review R5-A4)."""
         def new_package(root: str, name: str) -> bool:
             top = worktree / name if root == "." else worktree / root / name
             return (not top.is_dir()) or rel == (f"{name}/__init__.py" if root == "." else f"{root}/{name}/__init__.py")
         return self.reason(rel, new_package=new_package, exists=lambda q: (worktree / q).is_file(),
-                           has_init=lambda d: (worktree / d / "__init__.py").is_file())
+                           has_init=lambda d: (worktree / d / "__init__.py").is_file() and self._base_has(worktree, f"{d}/__init__.py"))
+
+    def _base_has(self, worktree, path: str) -> bool:
+        if self.base is None:
+            return True
+        from arail.dev import worktree as wt
+        return wt.git(worktree, "cat-file", "-e", f"{self.base}:{path}").returncode == 0
