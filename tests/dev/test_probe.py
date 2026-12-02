@@ -88,3 +88,17 @@ def test_every_printed_number_has_a_legend_entry(tmp_path, monkeypatch):
     assert "What the numbers mean" in text and "bar and why" in text and "the fault lives in" in text
     for key in ("probe.native.valid_calls", "probe.long_context.target_tokens"):
         assert TEACHING[key]["label"] in text
+
+
+def test_a_server_that_truncates_the_long_prompt_is_named(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARAIL_DEV_DATA_DIR", str(tmp_path))
+    inner = _native_model()
+
+    def f(messages, tools):
+        t = inner(messages, tools)
+        if any(m["role"] == "user" and "Question: what is the maintenance" in m["content"] for m in messages):
+            return turn(t.text, tokens_in=700)                   # the server cuts every long prompt at 700 tokens
+        return t
+    rec = probe.run_probe(FakeProvider([f]), SLOT)
+    assert rec["long_context"]["attempts"] == 2 and rec["long_context"]["truncated"] is True
+    assert any("TRUNCATED" in ln for ln in probe.format_probe(rec))

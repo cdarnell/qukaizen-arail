@@ -116,7 +116,8 @@ def _long_context_once(provider: Any, slot: Slot, mode: str, target: int, cpt: f
     after = [line(i + j) for j in range(40)]
     doc = "\n".join(before + [f"NOTE: the maintenance vault code is {code}."] + after)
     prompt = f"{doc}\n\nQuestion: what is the maintenance vault code? Reply with the code only."
-    res = {"target_tokens": target, "prompt_tokens": None, "found": False, "fail": None, "chars": len(prompt), "attempts": 1}
+    res = {"target_tokens": target, "prompt_tokens": None, "found": False, "fail": None, "chars": len(prompt), "attempts": 1,
+           "truncated": False}
     try:
         t = provider.chat([{"role": "system", "content": "Answer from the document only."},
                            {"role": "user", "content": prompt}], None, tool_mode=mode, max_tokens=64)
@@ -136,9 +137,13 @@ def _long_context(provider: Any, slot: Slot, mode: str) -> dict:
     target = int(slot.usable_context * LONG_CONTEXT_FRACTION)
     res = _long_context_once(provider, slot, mode, target, CHARS_PER_TOKEN)
     got = res["prompt_tokens"] or 0
+    res["truncated"] = False
     if got and abs(got - target) / target > 0.2:
-        res = _long_context_once(provider, slot, mode, target, res["chars"] / got)
+        first_chars = res["chars"]
+        res = _long_context_once(provider, slot, mode, target, first_chars / got)
         res["attempts"] = 2
+        # The prompt grew by more than 20% and the server's count did not: it cut the prompt at its own window.
+        res["truncated"] = bool(res["chars"] > first_chars * 1.2 and (res["prompt_tokens"] or 0) <= got * 1.02)
     return res
 
 
@@ -208,6 +213,10 @@ def format_probe(rec: dict) -> list[str]:
         lines.append(f"long context: {'found' if lc['found'] else 'NOT found'} the planted fact; target "
                      f"{n('probe.long_context.target_tokens', lc['target_tokens'])} tokens, server reported "
                      f"{n('probe.long_context.prompt_tokens', lc['prompt_tokens'])}" + (f"  failed: {lc['fail']}" if lc["fail"] else ""))
+        if lc.get("truncated"):
+            lines.append(f"the server TRUNCATED the long prompt at {lc['prompt_tokens']} tokens although the slot asked for a window of "
+                         f"{rec['usable_context_declared']}: its effective window is smaller than declared. With Ollama this is "
+                         f"usually num_ctx divided across parallel request slots; declare a larger usable_context, or lower the server's parallelism")
         if rec.get("usable_context"):
             lines.append(f"measured usable context: at least {n('probe.usable_context', rec['usable_context'])} tokens "
                          f"(declared {rec['usable_context_declared']})")

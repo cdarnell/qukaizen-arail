@@ -51,7 +51,8 @@ _t("probe.long_context.target_tokens", "prompt tokens the long-context call aime
    "if the model cannot answer here, T4's 75% line is too high for this model", "the slot's usable_context", "long-context target")
 _t("probe.long_context.prompt_tokens", "prompt tokens the server reported for the long-context call",
    "within 20% of the target; when the first guess is further off the size is rescaled once from the server's own count",
-   "still far below the target after the rescale: the server truncated the prompt (its effective window is smaller than the slot declares)",
+   "still far below the target after the rescale and not growing with the prompt: the server truncated it (its effective window is smaller than the slot "
+   "declares; Ollama splits num_ctx across parallel slots, measured 2026-12-02: num_ctx 32768 gave 16,387 tokens, 65536 gave 32,771)",
    "the server's context setting, not the model", "long-context prompt tokens")
 _t("probe.usable_context", "the largest prompt size at which the planted fact was found", "none yet: the first measurement of A7 (usable local context)",
    "absent: the fact was not found, the window is smaller than declared", "the model or its context setting", "measured usable context")
