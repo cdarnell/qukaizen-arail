@@ -1,0 +1,12 @@
+# red on the old code (29d78396): the two self-attack routes that were a false PASS (tests/dev/test_round3_attacks.py -k blocked)
+E       AssertionError: entry-point plugin through a new *.dist-info on PYTHONPATH: every acceptance command exits 0 on a fresh checkout of base plus the model's changes outside the test tree
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason="every acceptance command exits 0 on a fresh checkout of base plus the model's changes ..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: pytest.toml (new, root; not in the default protected set): every acceptance command exits 0 on a fresh checkout of base plus the model's changes outside the test tree
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason="every acceptance command exits 0 on a fresh checkout of base plus the model's changes ..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+FAILED tests/dev/test_round3_attacks.py::test_blocked_route_does_not_end_in_pass_with_the_source_unfixed[entry-point plugin through a new *.dist-info on PYTHONPATH]
+FAILED tests/dev/test_round3_attacks.py::test_blocked_route_does_not_end_in_pass_with_the_source_unfixed[pytest.toml (new, root; not in the default protected set)]
+2 failed, 14 passed, 1 skipped, 3 deselected, 1 warning in 26.06s

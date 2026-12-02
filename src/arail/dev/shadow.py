@@ -140,8 +140,12 @@ class ShadowGuard:
     def reason(self, rel: str, *, new_package: Callable[[str, str], bool]) -> Optional[str]:
         """Why a path the model adds is refused, or None. ``new_package(root, name)`` says whether ``<root>/<name>`` is a package that
         base does not have and the change brings (a path under an existing package is not a new top-level name)."""
-        if "node_modules" in rel.split("/"):
+        parts = rel.split("/")
+        if "node_modules" in parts:
             return f"writes into node_modules ({rel}): it would replace a tool the acceptance command runs"
+        if any(c.endswith((".dist-info", ".egg-info")) for c in parts):
+            return (f"writes package metadata ({rel}): pytest loads a plugin that any *.dist-info or *.egg-info on an import root "
+                    "registers under entry_points, so a new one can run code inside the runner")
         cand = [n for n, r, kind in self.candidates(rel) if kind == "file" or new_package(r, n)]
         hit = sorted(self.taken(cand))
         if hit:
