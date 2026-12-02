@@ -109,6 +109,13 @@ _t(["redactions", "environment.redactions"], "secret-shaped strings masked in to
    "0 expected", "above 0: a secret-shaped string reached a tool result; it was masked before the model saw it",
    "the file or command output named in the ledger", "redactions")
 
+_t("swept_ignored", "files in git-ignored paths of the task worktree that code run in the sandbox made or changed, removed by the harness before the verifier "
+   "and again before the record (a pytest .pyc, a .pth or a conftest there would run unsandboxed when you run the tests in that worktree)",
+   "0 expected: a normal run leaves nothing ignored that the harness did not link, except caches the test runner writes (these count too)",
+   "above 0: sandboxed code wrote into an ignored path. Caches explain a small count; a count that grows with no cache explanation, or any file you do not "
+   "recognise, means read the task's commits (`git log -p`) before you run anything in that worktree",
+   "the code the task ran (its tests or the model's edits); a file removed here is gone, the commits on the branch are not", "ignored files removed")
+
 _t("environment.name_repairs", "text-mode tool names repaired by a unique case-insensitive match during the task", "0 is clean",
    "above 0: the model mis-cases tool names", "the model", "name repairs")
 _t("environment.rejected_tool_calls", "tool calls the codec rejected (unknown tool, missing or unknown argument, bad JSON)", "0 is clean",

@@ -217,8 +217,6 @@ PLANTER = ("import os as _o, sys as _s, marshal as _m, importlib.util as _iu, _p
 
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA3-L2: a git-ignored pytest .pyc planted by sandboxed code stays in the task worktree after a "
-                   "PASS; is_clean is True, and running the tests there outside the sandbox runs the hidden payload")
 def test_r3_l2_a_pass_leaves_no_ignored_bytecode_that_runs_outside_the_sandbox(tmp_path):
     e = H.make_env(tmp_path)
     script = [turn("plan"),

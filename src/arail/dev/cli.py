@@ -250,6 +250,7 @@ def cmd_verify(args, allow) -> int:
     req = {"repo_path": str(entry.path), "task_worktree": rec["environment"]["local"]["worktree"], "branch": p["repo"]["branch"],
            "base": p["repo"]["base_commit"], "head": p["repo"]["head_commit"], "state_dir": str(d), "spec_digest": p["spec_digest"],
            "workspace": str(ws), "allowed_repos": [str(entry.path)], "tools": entry.tools, "links": [],
+           "task_links": rec["environment"]["local"].get("links") or [],
            "loop_exits": {a["id"]: a.get("loop_exit") for a in (rec.get("pinned") or {}).get("acceptance") or []}}
     v = loop.default_verify(req, d)
     print(json.dumps({"verifier": v.get("verdict"), "reason": v.get("reason"), "exits": v.get("exits")}, indent=1))
@@ -263,10 +264,10 @@ def cmd_continue(args, allow) -> int:
         return runner.EXIT_FAIL
     spec = json.loads((d / "spec.json").read_text())
     old_wt = Path(rec["environment"]["local"]["worktree"])
-    if old_wt.exists() and not worktree.is_clean(old_wt):
-        _err(f"the task worktree {old_wt} has uncommitted or untracked changes made after its final commit (a process of the run "
-             "may have written late). `continue` starts from the committed head, which does not include them: look at "
-             "`git status` there, then remove or commit them")
+    if old_wt.exists() and not worktree.is_clean(old_wt, rec["environment"]["local"].get("links") or []):
+        _err(f"the task worktree {old_wt} has uncommitted or untracked changes, or a file in a git-ignored path, made after its final commit "
+             "(a process of the run may have written late). `continue` starts from the committed head, which does not include them: look at "
+             "`git status --ignored` there, then remove or commit them")
         return runner.EXIT_FAIL
     n = int(re.search(r"-c(\d+)$", spec["slug"]).group(1)) + 1 if re.search(r"-c(\d+)$", spec["slug"]) else 2
     base_slug = re.sub(r"-c\d+$", "", spec["slug"])[:36]

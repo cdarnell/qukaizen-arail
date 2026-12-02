@@ -26,6 +26,7 @@ def format_report(rec: dict, ledger_lines: list[dict]) -> list[str]:
                      + ("; protection: owner-declared (the owner's own protected: list stands behind this command, not the machine)"
                         if a.get("protection") == "owner-declared" else "")
                      + f"; count_floor: {a.get('count_floor', 'not run')}" + (f" ({a['count_floor_reason']})" if a.get("count_floor_reason") else ""))
+    lines.append(f"ignored files removed from the task worktree at hand-back: {n('swept_ignored', p.get('swept_ignored', 0))}")
     if p.get("changed_non_source"):
         lines.append("changed non-source files (tests may read these: check them): " + ", ".join(p["changed_non_source"]))
     for it in p["iterations"]:

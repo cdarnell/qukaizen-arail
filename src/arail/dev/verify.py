@@ -83,7 +83,7 @@ def verify(req: dict) -> dict:
     res["protected_digest_base"] = worktree.protected_digest(repo, req["base"], protected)
     res["protected_digest_head"] = worktree.protected_digest(repo, req["head"], protected)
     res["protected_equal"] = res["protected_digest_head"] == res["protected_digest_base"]
-    res["clean"] = worktree.is_clean(Path(req["task_worktree"]))
+    res["clean"] = worktree.is_clean(Path(req["task_worktree"]), req.get("task_links", req.get("links")) or [])
     if not res["head_ok"]:
         res.update(verdict="FAIL", reason="the branch tip is not the head commit the loop reported")
         return res
@@ -91,7 +91,7 @@ def verify(req: dict) -> dict:
         res.update(verdict="FAIL", reason="protected files differ from base (tests or test configuration were changed)")
         return res
     if not res["clean"]:
-        res.update(verdict="FAIL", reason="the task worktree has uncommitted or untracked changes after the final commit")
+        res.update(verdict="FAIL", reason="the task worktree has uncommitted or untracked changes, or a file in a git-ignored path that the harness did not link, after the final commit")
         return res
     added = [p for st, p in _changes(repo, req["base"], req["head"]) if st == "A"]
     guard = ShadowGuard(spec["acceptance"], protected, req.get("tools") or {})

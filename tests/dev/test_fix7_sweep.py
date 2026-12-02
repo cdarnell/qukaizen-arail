@@ -152,6 +152,15 @@ def test_bounded_harm_a_late_write_after_the_commit_fails_dev_verify_and_blocks_
     monkeypatch.setattr(runner, "preflight_model", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must refuse before the model")))
     assert cli.main(["continue", spec.id, "more", "--yes"]) == 1
     assert "uncommitted or untracked" in capsys.readouterr().err
+    (wt_path / "late.txt").unlink()                                                    # QA3-L2: a late write to an IGNORED path counts too
+    worktree.git(wt_path, "checkout", "--", "src/calc.py")
+    assert worktree.is_clean(wt_path)
+    (wt_path / "tests" / "__pycache__").mkdir(exist_ok=True)
+    (wt_path / "tests" / "__pycache__" / "late.pyc").write_bytes(b"late")
+    assert cli.main(["verify", spec.id]) == 1
+    assert "git-ignored" in capsys.readouterr().out
+    assert cli.main(["continue", spec.id, "more", "--yes"]) == 1
+    assert "git-ignored path" in capsys.readouterr().err
 
 
 @needs_sandbox

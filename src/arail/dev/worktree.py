@@ -126,14 +126,72 @@ def current_branch(path: Path) -> str:
     return git(path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
 
 
-def is_clean(path: Path) -> bool:
-    """True only for the root of a git work tree with no change. A missing directory, a directory that is not a work tree, or one that
+def foreign_files(path: Path, links: Optional[list] = None) -> list[str]:
+    """Files (and symlinks) in the work tree that are not in the HEAD tree, that git does not list as untracked, and that the harness did
+    not link: what git ignores. Sandboxed code can leave one there (a pytest ``.pyc``, a ``.pth``, a ``conftest`` in an ignored directory)
+    that runs unsandboxed when the owner runs the tests (QA3-L2).
+
+    It is computed from the committed tree and the filesystem, not from the ignore rules, so a ``.gitignore`` or ``info/exclude`` entry the
+    model adds cannot hide a file from it. Left out: ``.git``, a harness link (a ``node_modules`` symlink, or a clone whose contents
+    are not watched), and a directory that holds its own ``.git`` (a gitlink, which the verifier fails by itself)."""
+    committed = set(git(path, "ls-tree", "-r", "-z", "--name-only", "HEAD").stdout.split("\0"))
+    visible = {rec[3:] for rec in git(path, "status", "--porcelain=v1", "-z", "--untracked-files=all").stdout.split("\0") if rec.startswith("?? ")}
+    skip = {str(ln["path"]).strip("/") for ln in (links or [])}
+    root = str(path)
+    found: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel_dir = os.path.relpath(dirpath, root)
+        rel_dir = "" if rel_dir == "." else rel_dir
+        keep = []
+        for d in dirnames:
+            rel = os.path.join(rel_dir, d)
+            full = os.path.join(dirpath, d)
+            if d == ".git" or rel in skip or os.path.lexists(os.path.join(full, ".git")) or rel in committed:
+                continue
+            if os.path.islink(full):
+                if rel not in visible:
+                    found.append(rel)
+                continue
+            keep.append(d)
+        dirnames[:] = keep
+        for f in filenames:
+            rel = os.path.join(rel_dir, f)
+            if f == ".git" and not rel_dir or rel in skip or rel in committed or rel in visible:
+                continue
+            found.append(rel)
+    return sorted(found)
+
+
+def sweep_foreign(path: Path, links: Optional[list] = None) -> int:
+    """Remove every file ``foreign_files`` lists, and the directories that leaves empty. Returns how many files were removed. Run before the
+    verifier and before the record, so the task worktree is handed back with nothing in it that model-run code made or changed in an
+    ignored path (QA3-L2)."""
+    n = 0
+    for rel in foreign_files(path, links):
+        full = Path(path) / rel
+        try:
+            full.unlink()
+            n += 1
+        except OSError:
+            continue
+        parent = full.parent
+        while parent != Path(path):
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+    return n
+
+
+def is_clean(path: Path, links: Optional[list] = None) -> bool:
+    """True only for the root of a git work tree with no change and no file in an ignored path that is not the harness's own. A missing directory, a directory that is not a work tree, or one that
     sits inside another repo is not clean: git's failure must not read as an empty status (QA-L4)."""
     top = git(path, "rev-parse", "--show-toplevel")
     if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(str(path)):
         return False
     st = git(path, "status", "--porcelain", "--untracked-files=normal")
-    return st.returncode == 0 and st.stdout.strip() == ""
+    return st.returncode == 0 and st.stdout.strip() == "" and not foreign_files(path, links)
 
 
 @dataclass

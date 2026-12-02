@@ -134,6 +134,7 @@ class Outcome:
     repairs: int = 0
     t4_line: int = 0
     t4_basis: str = ""
+    swept: int = 0                     # ignored files model-run code left in the task worktree, removed at hand-back (QA3-L2)
 
 
 class _End(Exception):
@@ -421,6 +422,10 @@ class Loop:
             self._set_state(status)
         except OSError:
             pass
+        try:
+            o.swept += worktree.sweep_foreign(j.wt.path, j.wt.links)      # QA3-L2: again at hand-back, after the verifier and every late run
+        except OSError:
+            pass
         o.turns = self.turns
         o.wall_ms = int(self.elapsed_s() * 1000)
         o.redactions = (self.tools.ctx.redactions if self.tools else 0) + j.spec.goal_redactions
@@ -527,6 +532,7 @@ class Loop:
                "workspace": str(j.workspace), "allowed_repos": [str(p) for p in j.allowed_repos], "tools": j.sandbox.tools,
                "links": j.wt.links, "loop_exits": {r.id: r.exit_code for r in o.final}}
         self.say("verifying on a fresh worktree ...")
+        o.swept += worktree.sweep_foreign(j.wt.path, j.wt.links)  # QA3-L2: nothing ignored the model's code left may reach the verifier or the owner
         j.sandbox.reset_tmp()                                    # QA2-M8: the verifier must not be able to read what the task left in its temp dir
         v = (j.verify_fn or default_verify)(req, j.state_dir)
         o.verifier = v
