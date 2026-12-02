@@ -31,7 +31,7 @@ N_FILES = 20
 BAR = N_FILES
 TURN_CAP = N_FILES + 6
 LONG_CONTEXT_FRACTION = 0.75
-CHARS_PER_TOKEN = 3.5
+CHARS_PER_TOKEN = 2.5          # first guess for the log-line filler (measured about 2.7 on Ollama/gemma); the second call uses the measured density
 
 PROBE_TOOLS = [{"type": "function", "function": {
     "name": "read_file", "description": "Read a text file from the workspace and return its contents.",
@@ -165,7 +165,7 @@ def run_probe(provider: Any, slot: Slot, *, long_context: bool = True, store: bo
     if rec["tool_mode"] != "none" and long_context:
         log("long-context call (a fact at 75% of the declared window) ...")
         rec["long_context"] = _long_context(provider, slot, rec["tool_mode"])
-        if rec["long_context"]["found"]:
+        if rec["long_context"]["found"] and not rec["long_context"]["truncated"]:
             rec["usable_context"] = rec["long_context"]["prompt_tokens"]
     rec["usable"] = rec["tool_mode"] != "none"
     rec["probe_digest"] = "sha256:" + hashlib.sha256(canonical_json({k: v for k, v in rec.items() if k != "ts"})).hexdigest()
@@ -214,9 +214,9 @@ def format_probe(rec: dict) -> list[str]:
                      f"{n('probe.long_context.target_tokens', lc['target_tokens'])} tokens, server reported "
                      f"{n('probe.long_context.prompt_tokens', lc['prompt_tokens'])}" + (f"  failed: {lc['fail']}" if lc["fail"] else ""))
         if lc.get("truncated"):
-            lines.append(f"the server TRUNCATED the long prompt at {lc['prompt_tokens']} tokens although the slot asked for a window of "
-                         f"{rec['usable_context_declared']}: its effective window is smaller than declared. With Ollama this is "
-                         f"usually num_ctx divided across parallel request slots; declare a larger usable_context, or lower the server's parallelism")
+            lines.append(f"the server's token count did not grow with the prompt (stuck at {lc['prompt_tokens']}): it cut the prompt, so no window "
+                         f"was measured and the declared {rec['usable_context_declared']} stays in force. Ollama keeps about half of num_ctx when a "
+                         f"prompt overflows it; if the declared window is real, this is a sizing miss, if not, lower usable_context")
         if rec.get("usable_context"):
             lines.append(f"measured usable context: at least {n('probe.usable_context', rec['usable_context'])} tokens "
                          f"(declared {rec['usable_context_declared']})")

@@ -101,4 +101,5 @@ def test_a_server_that_truncates_the_long_prompt_is_named(tmp_path, monkeypatch)
         return t
     rec = probe.run_probe(FakeProvider([f]), SLOT)
     assert rec["long_context"]["attempts"] == 2 and rec["long_context"]["truncated"] is True
-    assert any("TRUNCATED" in ln for ln in probe.format_probe(rec))
+    assert rec["usable_context"] is None                              # a cut prompt measures nothing
+    assert any("did not grow with the prompt" in ln for ln in probe.format_probe(rec))
