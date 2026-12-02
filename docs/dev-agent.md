@@ -202,7 +202,9 @@ directory the profile does not make writable. The text that ran is kept as `sand
   invalid in this sandbox by design. Beyond the network rule, `mach-lookup` is denied for the keychain daemon,
   LaunchServices, Apple Events, the pasteboard and the URL-session daemon (`MACH_DENY`), so `security` cannot reach the
   keychain and `open` cannot start a browser; pytest, node, git and `getpwuid` still run.
-* **Writes only** in the task worktree (never `.git`) and a per-task temp dir. The one terminal it may write to is the process's
+* **File writes only** in the task worktree (never `.git`) and a per-task temp dir. This is a rule on files. Writes that go
+  through another process are denied by operation: user preferences (`defaults write`, through `cfprefsd`; QA2-M5), Apple
+  Events, LaunchServices opens, launchd job submission, NVRAM writes and distributed notifications (`OP_DENY`). The one terminal it may write to is the process's
   own controlling tty, and a run has none (no other `/dev/ttys*`). An interrupt or timeout kills the child's whole process
   group before the record is written.
 * **Reads:** file *contents* in the workspace root are denied except the task worktree and the allowlisted repos (a
@@ -222,9 +224,17 @@ directory the profile does not make writable. The text that ran is kept as `sand
   `.kube`, `.azure`, `.oci`, `.terraform.d`, two shell histories), not an allowlist. A credential file anywhere else in
   your home directory can be read by code the model wrote, and what it prints reaches the model and the record's failure
   tail (BACKLOG SF11).
+* **Signals** go only to processes in the same sandbox (`(deny signal)` then `(allow signal (target same-sandbox))`, after
+  `(allow default)`; QA2-M7). Code the model wrote cannot signal the harness, Ollama or an editor; it can signal its own
+  descendants, which timeouts and test runners need.
+* **Still open under `(allow default)`:** reads of user preferences (`user-preference-read`; the plists are readable files
+  anyway), `iokit-open` (Metal and hardware queries), `system-socket`, `darwin-notification-post`, `sysctl-write` (denying it
+  breaks `os.uname()`; the kernel refuses a non-root write), and setuid tools (SBPL cannot match on the setuid bit; they need
+  a password or a terminal this run does not have). Not enumerated one by one: S3's OS user is the structural answer.
 * **Most mach services stay reachable** (`(allow default)`): only the five groups above are denied (BACKLOG SF12). "No
   network" means the socket layer; a service that acts on the process's behalf outside the sandbox and is not on the list
-  is not ruled out. Exploiting one needs code that calls it, which model-written code can contain.
+  is not ruled out. Exploiting one needs code that calls it, which model-written code can contain. `cfprefsd` itself is no longer one: the
+  preference-write operation is denied.
 * **A loopback proxy that forwards to a cloud API** would pass the slot loader (it checks the hostname, not what listens
   there). Loopback means local only if nothing on loopback forwards.
 * `sandbox-exec` is deprecated by Apple and macOS-only. It is a boundary around a process, not a separate OS user: that,

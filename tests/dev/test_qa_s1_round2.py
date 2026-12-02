@@ -136,7 +136,6 @@ def test_r2_h1_what_sandbox_exec_receives_is_exactly_the_recorded_profile_text(t
 # ======================================================================================================================
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA2-M5: sandboxed code writes any user preference domain via cfprefsd (/usr/bin/defaults write)")
 def test_r2_m5_sandboxed_code_cannot_write_the_owners_preferences(tmp_path):
     e = H.make_env(tmp_path)
     dom = f"com.qukaizen.qa2.{uuid.uuid4().hex[:12]}"
@@ -187,7 +186,6 @@ def test_r2_m6_a_detached_grandchild_does_not_outlive_the_run(tmp_path):
 # ======================================================================================================================
 
 @needs_sandbox
-@pytest.mark.xfail(strict=True, reason="QA2-M7: sandboxed code can SIGTERM any same-uid process outside the sandbox")
 def test_r2_m7_sandboxed_code_cannot_signal_a_process_outside_the_sandbox(tmp_path):
     e = H.make_env(tmp_path)
     victim = subprocess.Popen(["/bin/sleep", "60"])

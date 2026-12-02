@@ -64,12 +64,23 @@ MACH_DENY = ('(global-name "com.apple.SecurityServer") (global-name "com.apple.s
              '(global-name "com.apple.CoreServices.coreservicesd") (global-name "com.apple.pasteboard.1") '
              '(global-name-prefix "com.apple.nsurlsessiond") (global-name "com.apple.networkserviceproxy.fetch-token")')
 
+# Non-file operations that ``(allow default)`` leaves open and that act outside the sandbox without a file write: a user preference
+# written through cfprefsd (``defaults write``, QA2-M5), an Apple Event, a LaunchServices open, a launchd job, NVRAM,
+# distributed notifications. Denied by operation, and proven by the tests to leave python, pytest, node, git and the self-test working.
+# Left open on purpose, named in docs/dev-agent.md: ``user-preference-read`` (the plists are readable files anyway), ``iokit-open``
+# (Metal and hardware queries), ``system-socket``, ``sysctl-write`` (denying it breaks ``os.uname()``; a non-root sysctl write is refused by the kernel anyway), ``darwin-notification-post``, and every other mach service not in MACH_DENY.
+OP_DENY = ("(deny user-preference-write) (deny appleevent-send) (deny lsopen) (deny job-creation) "
+           "(deny nvram-set) (deny nvram-delete) (deny distributed-notification-post)")
+
 NO_PATH = '(literal "/nonexistent-arail-dev-placeholder")'      # an empty rule list is not valid SBPL; this matches nothing
 
 TEMPLATE = """(version 1)
 (allow default)
 (deny network*)
 (deny mach-lookup {MACH_DENY})
+{OP_DENY}
+(deny signal)
+(allow signal (target same-sandbox))
 (deny file-write*)
 (allow file-write* (subpath "{WORKTREE}") (subpath "{TMP}") (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd"))
 (deny file-write* (subpath "{WORKTREE}/.git"))
@@ -106,7 +117,7 @@ def _re_path(p: object) -> str:
 
 def template_digest() -> str:
     """Digest of the rules with the machine's paths left as placeholders (pinned in the task record)."""
-    blob = "\n".join([TEMPLATE, MACH_DENY, *HOME_DENY, *SECRET_REGEXES, *TOOLCHAIN_SECRET_REGEXES, *TOOLCHAIN_DIRS, TEMPLATE_ENV,
+    blob = "\n".join([TEMPLATE, MACH_DENY, OP_DENY, *HOME_DENY, *SECRET_REGEXES, *TOOLCHAIN_SECRET_REGEXES, *TOOLCHAIN_DIRS, TEMPLATE_ENV,
                       PIPELINE_NAME])
     return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()
 
@@ -129,7 +140,7 @@ def render_profile(*, worktree: Path, tmp: Path, workspace: Path, allowed_repos:
         WORKTREE=_q(wt), TMP=_q(tmpd), WORKSPACE=_q(ws), PIPELINE=PIPELINE_NAME,
         ALLOWED_READS=" ".join(sub(r) for r in repos),
         SECRET_RULES=secret, TEMPLATE_RULES=templates, TOOLCHAIN_RULES=toolchain or NO_PATH,
-        TOOLCHAIN_SECRET_RULES=tc_secret or NO_PATH, LAB_DATA_RULES=lab, HOME_RULES=homes, MACH_DENY=MACH_DENY)
+        TOOLCHAIN_SECRET_RULES=tc_secret or NO_PATH, LAB_DATA_RULES=lab, HOME_RULES=homes, MACH_DENY=MACH_DENY, OP_DENY=OP_DENY)
 
 
 @dataclass
