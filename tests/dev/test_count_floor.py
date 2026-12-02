@@ -114,3 +114,18 @@ def test_a_result_below_the_floor_is_not_accepted_and_its_tail_carries_the_sente
     assert r.count_floor == "failed" and not accept.accepted(r) and not accept.all_accepted([r])
     assert "exit code 0 but the runner reported 1 passed, 0 failed" in accept.failure_tail([r])
     assert accept.failing_metric([r]) == ("commands_failed", 1)
+
+
+# ---- review R5-A3: a non-zero exit is n/a, never a floor failure ---------------------------------------------------------------------
+
+def test_a_non_zero_exit_reads_n_a_with_no_sentence():
+    assert accept.check_floor(PYTEST, BASE, {"passed": 1, "failed": 1}, 1) == ("n/a (exit 1)", "")
+    assert accept.check_floor(PYTEST, BASE, None, 2) == ("n/a (exit 2)", "")
+    assert accept.check_floor(PYTEST, BASE, {"passed": 1, "failed": 0}, 0)[0] == "failed"          # exit 0 below the floor still fails
+
+
+def test_a_failing_result_carries_n_a_not_the_skipped_sentence():
+    r = accept.AcceptanceResult("unit", 1, False, 0.1, "1 failed, 1 passed in 0.1s", "d", {"passed": 1, "failed": 1})
+    accept.apply_floor([{"id": "unit", "argv": PYTEST}], {"unit": BASE}, [r])
+    assert r.count_floor == "n/a (exit 1)" and r.floor_reason == "" and not accept.accepted(r)
+    assert "tests were skipped" not in accept.failure_tail([r])

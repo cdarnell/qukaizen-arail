@@ -20,7 +20,7 @@ class AcceptanceResult:
     output_digest: str
     tests: dict = field(default_factory=dict)     # {passed, failed} when the runner reports them
     redactions: int = 0
-    count_floor: str = ""                         # "ok", "failed", "not checked (<reason>)", or "" before the floor was applied
+    count_floor: str = ""                         # "ok", "failed", "n/a (exit <rc>)", "not checked (<reason>)", or "" before the floor was applied
     floor_reason: str = ""
 
 
@@ -96,11 +96,14 @@ def final_summary(output: str) -> dict:
 parse_counts = final_summary
 
 
-def check_floor(argv: list[str], base: Optional[dict], now: Optional[dict]) -> tuple[str, str]:
-    """The count floor for one acceptance command: ``(status, text)``, status ``ok``, ``failed`` or ``not checked (<reason>)``.
+def check_floor(argv: list[str], base: Optional[dict], now: Optional[dict], exit_code: int = 0) -> tuple[str, str]:
+    """The count floor for one acceptance command: ``(status, text)``, status ``ok``, ``failed``, ``n/a (exit <rc>)`` or ``not checked (<reason>)``.
 
+    A non-zero exit is ``n/a (exit <rc>)`` with no sentence: the command failed on its own and the floor says nothing (review R5-A3).
     Scope: a recognised test runner whose BASE run printed a summary. Rule: the rerun printed a summary with no failed test and at least as
     many passed tests as base had tests (passed plus failed). Skipped, xfailed and not-run tests are not passed, so they cannot hide a test."""
+    if exit_code != 0:
+        return f"n/a (exit {exit_code})", ""
     from arail.dev.spec import is_test_runner
     if not is_test_runner(argv):
         return "not checked (not a test runner: the command prints no test count the harness reads)", ""
@@ -120,7 +123,7 @@ def apply_floor(acceptance: list[dict], baseline_tests: dict, results: list["Acc
     """Set ``count_floor`` and ``floor_reason`` on each result from the baseline's counts (id to ``tests``)."""
     argv = {a["id"]: a["argv"] for a in acceptance}
     for r in results:
-        r.count_floor, r.floor_reason = check_floor(argv.get(r.id, []), baseline_tests.get(r.id), r.tests)
+        r.count_floor, r.floor_reason = check_floor(argv.get(r.id, []), baseline_tests.get(r.id), r.tests, r.exit_code)
 
 
 def accepted(r: "AcceptanceResult") -> bool:

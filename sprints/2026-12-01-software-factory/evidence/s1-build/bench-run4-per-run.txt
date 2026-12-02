@@ -1,3 +1,8 @@
+NOTE (2026-12-02, review R5-A3): the recorded lines below are unchanged. The 15 "count_floor: failed | ... tests were skipped, xfailed
+or not run" labels on runs that stopped at exit 1 were a labelling defect, fixed in the round-5 pass: those runs were plain test
+failures (the runner exited 1), the count floor says nothing about them, and the label is now "n/a (exit 1)" with no sentence. The
+floor only applies at exit 0. The bench was not rerun; the lines stay as printed so the record shows what the old build said.
+
 bench 20261202T121856Z
 pa-config          run 1 ESCALATION_NEEDED    stop T2   iters 2 turns 10 wall_s   39 count_floor: failed | the runner reported 7 passed, 1 failed; base had 8 tests (7 passed, 1 failed): tests were skipped, xfailed or not run
 arail-mode-toggle  run 1 ESCALATION_NEEDED    stop T2   iters 2 turns 21 wall_s   55 count_floor: failed | the runner reported 33 passed, 1 failed; base had 34 tests (33 passed, 1 failed): tests were skipped, xfailed or not run
