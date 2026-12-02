@@ -85,3 +85,27 @@ def test_l9_a_gitlink_path_naming_the_pipeline_is_refused_even_without_a_gitmodu
     yml.write_text(json.dumps({"repos": [{"name": "host", "path": str(host), "remote": ""}]}))
     with pytest.raises(policy.PolicyError):
         policy.load_allowlist(yml)
+
+
+# ---- QA2-L10: more credential shapes in the environment ----
+
+@pytest.mark.parametrize("name", ["BW_SESSION", "MYSQL_PWD", "PGPASSWORD", "SECRET", "CLIENT_SECRET_ID", "CI_JOB_JWT", "STRIPE_SK", "API_TOKEN",
+                                  "GITLAB_TOKEN_X", "TOKEN", "DB_PASSWD", "SLACK_WEBHOOK", "SLACK_WEBHOOK_URL", "SESSION_COOKIE", "COOKIE",
+                                  "AWS_CREDENTIALS", "SOME_CREDENTIAL", "STRIPE_API_KEY", "MY_KEY"])
+def test_l10_credential_shaped_names_are_scrubbed(name):
+    assert name not in policy.scrub_env({name: "x", "PATH": "/bin"})
+
+
+@pytest.mark.parametrize("name", ["PWD", "OLDPWD", "TOKENIZERS_PARALLELISM", "SECURITYSESSIONID", "KEYBOARD", "PYTHONPATH", "NODE_ENV", "PIP_INDEX_URL"])
+def test_l10_names_that_only_look_alike_survive(name):
+    assert name in policy.scrub_env({name: "https://pypi.org/simple"} )
+
+
+@pytest.mark.parametrize("value", ["https://user:pw@host.example/simple", "http://__token__:abc123@127.0.0.1:8080/x"])
+def test_l10_a_url_value_with_a_password_is_scrubbed_whatever_the_name(value):
+    assert "PIP_INDEX_URL" not in policy.scrub_env({"PIP_INDEX_URL": value, "PATH": "/bin"})
+
+
+def test_l10_the_round_two_set_is_gone():
+    env = {k: "x" for k in ("BW_SESSION", "MYSQL_PWD", "SECRET", "CI_JOB_JWT", "STRIPE_SK")}
+    assert policy.scrub_env({**env, "PATH": "/bin"}).keys() == {"PATH", "GIT_TERMINAL_PROMPT"}

@@ -220,7 +220,7 @@ directory the profile does not make writable. The text that ran is kept as `sand
   `.env.example`), `secrets.env`, `*.pem`, `*.key`, `id_*`, `portal*.token` and `lab/data` are unreadable (`.env`-shaped
   files stay unreadable inside `.venv` and `node_modules` too; certificate bundles and `id_*` modules there do not).
 * **The environment** is scrubbed of `*_KEY`, `*_TOKEN`, `ANTHROPIC_*`, `GH_*`, `OP_*`, `*_PASS`, connection-string variables
-  such as `DATABASE_URL` and npm `_auth` variables, and friends. The tools add a path policy
+  such as `DATABASE_URL` and npm `_auth` variables, any name containing `SECRET`, `TOKEN`, `PASSWD` or `COOKIE`, ending in `_PWD`, `_SESSION`, `_JWT` or `_SK`, or naming a webhook, and any value that is a URL with `user:password@` in it. It is a deny list, so a credential under a name nobody thought of passes (an allowlist is BACKLOG SF25); and friends. The tools add a path policy
   (`realpath` inside the worktree, deny globs in code) and redact every result. The model has no write-git tool: the loop
   commits, never the model, and never on `main`/`master`.
 

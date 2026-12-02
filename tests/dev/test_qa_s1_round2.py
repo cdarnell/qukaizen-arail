@@ -428,7 +428,6 @@ def test_r2_l4_a_subdirectory_of_a_clean_worktree_is_not_reported_clean_and_the_
     assert worktree.is_clean(e.repo / "src") is False
 
 
-@pytest.mark.xfail(strict=True, reason="QA2-L10: BW_SESSION, MYSQL_PWD, SECRET, CI_JOB_JWT, STRIPE_SK survive scrub_env (deny list keeps growing)")
 def test_r2_l10_more_secret_shapes_are_scrubbed():
     env = {k: "x" for k in ("BW_SESSION", "MYSQL_PWD", "SECRET", "CI_JOB_JWT", "STRIPE_SK")}
     assert policy.scrub_env({**env, "PATH": "/bin"}).keys() == {"PATH", "GIT_TERMINAL_PROMPT"}

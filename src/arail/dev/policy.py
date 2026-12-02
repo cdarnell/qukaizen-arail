@@ -187,12 +187,19 @@ def redact_text(text: str) -> tuple[str, int]:
 _SCRUB = re.compile(r"(?i)(^(ANTHROPIC|GH|GITHUB|AWS|OPENAI|HF|HUGGING|GOOGLE|AZURE|NVIDIA|OPENROUTER|XAI)_"
                     r"|_KEY$|_TOKEN$|_SECRET$|PASSWORD|PASSPHRASE|CREDENTIAL|^SSH_AUTH_SOCK$|^ARAIL_(PASSWORD|DEV_)|_API$"
                     r"|^OP_|_PASS$|^PASS$|_AUTH(_|TOKEN|$)|_DSN$|^DATABASE_URL$|_DATABASE_URL$|^(MONGO|REDIS|POSTGRES|PG|MYSQL|AMQP)[A-Z_]*_(URL|URI)$"
-                    r"|_CONNECTION_STRING$)")                       # QA-L6: 1Password session, *_PASS, connection strings, npm _auth
+                    r"|_CONNECTION_STRING$"                         # QA-L6: 1Password session, *_PASS, connection strings, npm _auth
+                    r"|SECRET|TOKEN(?!IZERS)|PASSWD|_PWD$|_SESSION$|^BW_|_JWT$|_SK$|COOKIE|WEBHOOK)")      # QA2-L10: Bitwarden, MYSQL_PWD, JWT, Stripe sk
+_URL_WITH_PASSWORD = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+
+
+def _scrubbed(name: str, value: str) -> bool:
+    """A name that looks like a credential, or a value that is a URL with a ``user:password@`` part (``PIP_INDEX_URL`` can be one)."""
+    return bool(_SCRUB.search(name)) or bool(_URL_WITH_PASSWORD.search(value))
 
 
 def scrub_env(env: dict[str, str]) -> dict[str, str]:
     """A copy of ``env`` without keys, tokens, provider and git-host variables."""
-    out = {k: v for k, v in env.items() if not _SCRUB.search(k)}
+    out = {k: v for k, v in env.items() if not _scrubbed(k, str(v))}
     out["GIT_TERMINAL_PROMPT"] = "0"
     return out
 
