@@ -27,7 +27,8 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | plan | architect (design) | ARCHITECTURE.md | done | 2026-12-01 | 2026-12-01 | complete (`06227d27`); gate to build is the owner's approval, not given yet |
 | build | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | built to S1 scope; bench on the stand-in 2 of 7 twice (bar 3; 6 valid tasks, 1 invalid under the sandbox), 0 false passes; five items for the architect |
 | review | architect (review) | REVIEW.md | BLOCK, back to build | 2026-12-02 | 2026-12-02 | BLOCK (`5b4a3576`): B1 sandbox workspace derived from the repo's parent folder, B2 a false PASS is possible when an acceptance argument is `file::test` or a directory; 8 should-fix |
-| build (fix round 1) | builder | BUILD_LOG.md | in progress | 2026-12-02 | — | — |
+| build (fix round 1) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | B1, B2, S1 to S8 and the item rulings implemented; 400 passed, 1 skipped; bench run 3 on the stand-in 2 of 7 (7 valid), 0 T4 stops, T2 is the binding stop |
+| review (round 2) | architect (review) | REVIEW.md | in progress | 2026-12-02 | — | — |
 | test | qa | TEST_REPORT.md | pending | — | — | — |
 | ship | — | PR | pending (owner's call) | — | — | — |
 
