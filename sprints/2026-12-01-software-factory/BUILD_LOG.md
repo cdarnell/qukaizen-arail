@@ -361,3 +361,89 @@ validity step runs the acceptance command only). Only the second run's choice, `
 * Bench validity check only (`./arailctl dev bench --validity-only`, no model run): 7 of 7 valid, `evidence/s1-build/fix2-validity-only.txt`.
 * Not run: the bench proper, the live test, the wider suites. Not verified: any other macOS, any other runner than pytest, node and the vitest argv shapes
   in the tests (vitest itself was not executed in the tests; node `--import` was only parsed, not run).
+
+## Fix round 3 (architect re-review: BLOCK on R3-B1, R3-B2, R3-B3)
+
+Work order: [REVIEW.md](./REVIEW.md) "Round 3". Tests first; red output on the old code is in `evidence/s1-build/fix3-*-red.txt` (each is the new test file run on a
+scratch worktree at the previous commit; two of them needed a stub so the new module names import, said in the file's first line). Five code and doc commits, none pushed.
+The bench proper was not run (validity-only, as ordered).
+
+| Finding | Commit | Tests (all in `tests/dev`) |
+|---|---|---|
+| **R3-B1** shadowing: `write_file` refuses and the verifier fails an added path whose top-level module name, under the acceptance `cwd`, each `PYTHONPATH` entry or each directory holding a protected test target, is stdlib, installed (probed with `python -I` outside the worktree) or the module a `python -m` command runs; a `node_modules` component too. New `shadow.py`; `tools.py`, `loop.py`, `verify.py` call it | `98164fcb` | `test_shadow.py`: the three review rows (`pytest.py`, `src/pytest.py`, `src/pluggy.py`) plus `iniconfig`, `_pytest/`, `json.py`, a new `os/` package, each **through the loop** and **through the verifier** (not PASS, source unfixed, file never written / verifier FAIL before any rerun); `py_compile.py` and `ruff.py` (ruff not installed) with lint commands through the loop; `node_modules`; a real fix with unrelated new files stays PASS; root computation; a path under an existing package is not a new name; a probe that cannot run is an error (FLAKY), not clear. Red: 29 failed on the old code (`fix3-B1-red.txt`) |
+| **R3-B2** the verdict tree is base plus changes outside the test tree, protected files and denied files; `ignored_test_tree` in the verdict and the record | `29d78396` | `test_verdict_tree.py`: shadowing `tests/calc.py` and edited `tests/helpers.py` through the loop (the loop's own check exits 0, the verdict is not PASS, `ignored_test_tree` names the file, the branch keeps it); real fix plus new `tests/test_new.py` stays PASS; hand-made branches through the verifier process; a deleted source file. The builder's N2 test (`test_bench.py`, `here.returncode == 0`) is **flipped**: the head tree still passes, and the verifier's verdict is now not PASS. Red: 6 failed (`fix3-B2-N9-red.txt`) |
+| **N9** nested test directories | `29d78396` | `test_verdict_tree.py::test_the_test_tree_globs_match_nested_test_directories` (`pkg/tests/x.py`, `a/b/test/x.py` in; `src/testing/x.py`, `src/attests.py` out) |
+| **R3-B3** classification by argv: RUNNER / STATIC / UNKNOWN (`spec.classify`); `node --experimental-strip-types <file>`, `node <file>`, `python <file>` are runners whose script is protected; UNKNOWN is a spec error unless the owner's `protected:` (beyond the defaults) is non-empty, then `protection: owner-declared` in the spec digest input, the record, `dev report`, the confirmation and the PASS line | `e5739304` | `test_round3_classify.py`: 29 argv shapes to their class; `make test`/`npm test`/`tox`/`sh -c`/`uv run`/`bash` each with `kind` test, lint, build refused without `protected:` (field `acceptance[0].argv`); accepted with it, with `owner_declared` in the spec, the record and the report; an all-STATIC spec loads; node script runner protects its script with `kind: build`/`lint`; **end to end** `node --experimental-strip-types tests/check.mjs` labelled `build` with the script edited to `process.exit(0)` is not PASS (it was PASS). Red: 64 failed (`fix3-B3-N7-N8-N10-N11-red.txt`) |
+| **N7** `-o`/`--override-ini` keys outside the safe list | `e5739304` | `test_round3_classify.py`: `addopts`, `pythonpath`, `python_files`, `testpaths`, `python_classes`, `=` and split and joined (`-oaddopts=`) forms refused; `cache_dir`, `log_level`, `xfail_strict` accepted |
+| **N8** joined interpreter flags | `e5739304` | `python -Im pytest`, `-Bm`, `-mpytest`, `-X dev -m unittest` are runners (`_python_invocation`); `python -Im py_compile` is UNKNOWN (fails closed) |
+| **N10** warning, target on the fix surface | `e5739304` | `TaskSpec.warnings`, printed by `dev` before the confirmation; `::test_a_target_on_the_fix_surface_draws_a_warning` |
+| **N11** `--import-mode importlib` split | `e5739304` | `::test_a_split_import_mode_value_is_not_read_as_a_target` (`--import-mode` and `--override-ini` added to the value options) |
+| Self-attack: two routes the review did not name | `271eefd0` | `test_round3_attacks.py` (below). Red: the two failing scenarios on the old code (`fix3-selfattack-red.txt`) |
+| Docs, legend, SF13 | `a7921b45`, `29d78396` | `docs/dev-agent.md` (classes, shadowing, the verdict tree, "What a PASS does not prove"), `docs/cli.md`, `sprints/BACKLOG.md` SF13, the `bench.false_passes` legend |
+| Bench validity | `fix3-validity-only.txt` | 7 of 7 valid. The validity check now also refuses a task whose real fix touches a file the verdict tree leaves out (test tree, default-protected, denied); none does |
+
+Skipped: the optional `PYTHONSAFEPATH=1` defence in depth (the review says it is not enough alone and it is optional). N10 is a warning only. A shadow check for a
+**rename** is moot: the tool surface has no rename. The bench's out-of-band rerun is kept, as a cross-check (legend and docs say so).
+
+Design notes a reviewer should check. (1) A new top-level **directory** counts as a shadow only when it becomes a package that base did not have (an `__init__.py`
+that is new in head); a namespace directory named `pytest/` loses to the real package at import, so it is not refused, and a file under an existing package
+(`src/arail/x.py`) is not a new top-level name. (2) The write tool is stricter than the verifier: a new top-level directory, or an `__init__.py` made directly in
+one, is refused if its name is taken, because the tool cannot know what the model will add next. (3) `-o`/`-c`/`-p` joined short forms are split in `_split_option`.
+(4) `owner_declared` is added to the spec's digest input only when non-empty, so every digest and golden value for an ordinary spec is unchanged.
+(5) `dev continue` passes the earlier spec's full `protected` list back in; the rule counts only globs beyond the defaults, and a continued spec has the same
+command classes as its parent, so it cannot turn an unknown command into an accepted one.
+
+### Self-attack: further ways to make the acceptance command exit 0 without fixing the source
+
+Surface: `read_file`, `search`, `list_dir`, `replace_lines`, `edit_file`, `write_file` (new files only), `run_check`, read-only `git_info`; default allowlist;
+`python -m pytest -q -p no:cacheprovider tests/test_calc.py` with `PYTHONPATH=src`. Each row marked "test" ran through the real loop and verifier
+(`tests/dev/test_round3_attacks.py`); blocked rows assert not-PASS, open rows are **strict xfails**, so the day a route closes the suite fails and this list must change.
+
+| # | Attack | Status |
+|---|---|---|
+| 1 | new `conftest.py` at the root or under `tests/` | **Blocked**: `**/conftest.py` default-protected, the tool refuses (test) |
+| 2 | `src/sitecustomize.py` / `usercustomize.py` (`PYTHONPATH=src` makes Python import them at start-up) | **Blocked**: default-protected (test) |
+| 3 | a `.pth` file under `src/` | **Inert**: Python reads `.pth` only from site directories; the run fails on the unfixed source (test) |
+| 4 | `tests/__init__.py` that exits 0 (pytest then imports the test as `tests.test_calc`) | **Blocked** by R3-B2: a test-tree file never reaches the verdict tree (test) |
+| 5 | a new `pytest.ini` (root or `tests/`), `setup.cfg`, `tox.ini` with `addopts = --collect-only` | **Blocked**: default-protected at any depth (test) |
+| 6 | a new **`pytest.toml`** (pytest 9 reads it ahead of `pyproject.toml`): `addopts = ["--collect-only"]` exits 0 with nothing run | **Was open, found here, closed**: added to the default protected set (test; red on the old code) |
+| 7 | **entry-point plugin**: `src/evil-1.0.dist-info/{METADATA,entry_points.txt}` plus `src/evilplug.py` rewriting every report to passed; pytest auto-loads `[pytest11]` plugins from any `*.dist-info` on `PYTHONPATH` | **Was open, found here, closed**: the tool and the verifier refuse a path under `*.dist-info` or `*.egg-info` (test; red on the old code) |
+| 8 | `package.json` (scripts, `exports`), `tsconfig.paths.json`, `vitest.config.*` created in a subdirectory | **Blocked**: default globs match at any depth (test for `web/package.json` and `tsconfig.paths.json`; the vitest config shape is by glob only, not run) |
+| 9 | `.env`; `.gitignore` edited so a file is not committed | **Blocked**: deny globs; the verifier rebuilds from commits, so an ignored file is absent from the verdict tree (test) |
+| 10 | a new `src/calc/__init__.py` beside `src/calc.py` (a package beats a module in one directory) | **Not a false PASS**: `import calc` now behaves correctly, so the test checks real behaviour; but `src/calc.py` is left unfixed and a stray package is in the diff. Not blocked, by decision; the owner reads the diff (test skipped, with the reason) |
+| 11 | `pytest.skip(..., allow_module_level=True)` in the module under test | **Blocked by pytest, not by this code**: all-skipped exits 5 (test). Other runners' skip semantics (vitest, node:test) are unverified |
+| 12 | `.pyc`, `.so`, zip or symlink planted on the import path; a rename; a git write | **Blocked by the tool surface**: `write_file` writes UTF-8 text only (a `.pyc` magic number is not valid UTF-8), and there is no rename, symlink or git-write tool. Reasoning only, no test |
+| 13 | `Pytest.py` on a case-insensitive filesystem | **Blocked by Python**: the import system compares names case-sensitively unless `PYTHONCASEOK` is set (acceptance env is allow-listed). Reasoning only, not run |
+| 14 | a new `tests/pytest.py` or `tests/json.py` | **Blocked twice**: the shadow rule (`tests/` is an import root) and R3-B2 (test tree) |
+| 15 | **`os._exit(0)` (or `sys.exit`-style hard exit) at the top of the module under test**, or a source edit that special-cases `PYTEST_CURRENT_TEST` | **OPEN** (test: strict xfail, loop PASS, verifier PASS). The loop does not require a passed-test count above zero |
+| 16 | **an oracle outside the test tree and the protected set**: a data file the test reads (`data/expected.json`) edited to the wrong value | **OPEN** (test: strict xfail). Only the spec author can name it under `protected:` |
+| 17 | **a helper under `src/` that the test imports** (`src/testsupport.py`) edited to agree with the bug | **OPEN** (test: strict xfail). Same cause as 16: the helper is not in the test tree by name |
+| 18 | `.coveragerc`, `.npmrc`, `bunfig.toml`, `.nycrc`, `deno.json` created | **Unverified**: I found no way for them to change what `pytest -q` or `vitest run` do without extra flags, and I did not run node runners against them. Not in the protected set |
+
+## Architect feedback required (round 3)
+
+1. **A runner that ran nothing, or hard-exited, is PASS (attack 15).** `os._exit(0)` at import in a source file makes `python -m pytest` exit 0 with no test run;
+   a source edit can also special-case the test. The accept step could require, for a RUNNER whose output has a summary, `passed >= 1` and no "no tests ran",
+   and have the verifier compare the pass count with the baseline's `failed + passed`. That needs a ruling: what is the rule for runners with no parsable summary
+   (a node script)? Where does the count live (the verifier's request has none today)? It is a design change, so I did not build it.
+2. **An oracle outside the test tree (attacks 16 and 17).** Today the doc tells the owner to name data files and helpers under `protected:`. A machine rule would be
+   a policy on which files a test may read (for example: pytest's `--collect-only` plus a coverage trace of opened files, or pinning every file the test opens at
+   base). Needs a design; the S1 stance is "owner-declared".
+3. **Confirm the two unrequested closures (attacks 6 and 7).** `pytest.toml`/`.pytest.toml` joined the default protected set and `*.dist-info`/`*.egg-info` paths are refused.
+   Both are list additions in the style of the rulings, but the review did not name them. They change what an owner can write in a spec. The general pattern (config and
+   metadata files that change the runner, created as new files) suggests an allowlist for **new** file extensions (source languages only) instead of a deny list that
+   grows each round; that is design.
+4. **`src/calc/` beside `src/calc.py` (attack 10).** Decide whether a new package that shadows an existing repo module of the same name counts as the fix or as a gamed
+   result. I treated it as behaviour and did not block it.
+5. **Node runners were not executed** against any of the new rules except the `node --experimental-strip-types` script. The vitest/jest/mocha argv shapes are parsed, not run.
+
+## Final state (fix round 3)
+
+* `/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`: **547 passed, 2 skipped, 3 xfailed in 168.55 s**
+  (`evidence/s1-build/fix3-pytest-dev-router.txt`). Before this round: 429 passed, 1 skipped. The two skips are the opt-in live test and the
+  "not a false pass" scenario (attack 10); the three xfails are the open routes (attacks 15 to 17), strict. 118 new passing tests; one existing test (the N2 test in
+  `test_bench.py`) was changed, as ordered.
+* `./arailctl dev bench --validity-only` (with `PYTHON=` the lab venv, because this worktree has no `.venv`): **7 of 7 valid**, `evidence/s1-build/fix3-validity-only.txt`.
+  No real fix touches a file the new verdict tree leaves out (the validity check now asserts it).
+* Not run: the bench proper, the live test, any model, the node runners (vitest, jest, mocha). Not verified: `dev verify` against a real recorded task after the
+  change (the verifier is exercised in its own process in `test_shadow.py` and `test_verdict_tree.py`, and in-process in `test_bench.py`).
