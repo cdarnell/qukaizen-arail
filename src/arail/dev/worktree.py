@@ -80,10 +80,17 @@ def create(repo: RepoEntry, task_id: str, branch: str, base: str, workdir_root: 
 
 
 def apply_link(wt_path: Path, link: dict) -> None:
+    """Make a toolchain directory (``node_modules``) available in a worktree: a symlink, or with ``mode: clone`` a
+    copy-on-write copy (APFS ``cp -c``) for tools that write into it (vitest). Either way the source is never written."""
     dest = wt_path / link["path"]
     if not dest.exists() and not dest.is_symlink():
         dest.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(link["target"], dest)
+        if link.get("mode") == "clone":
+            r = subprocess.run(["cp", "-c", "-R", link["target"], str(dest)], capture_output=True, text=True)
+            if r.returncode != 0:
+                raise RuntimeError(f"cannot clone {link['target']}: {r.stderr.strip()[:200]}")
+        else:
+            os.symlink(link["target"], dest)
     exclude = Path(git(wt_path, "rev-parse", "--git-path", "info/exclude").stdout.strip())
     exclude = exclude if exclude.is_absolute() else wt_path / exclude
     exclude.parent.mkdir(parents=True, exist_ok=True)

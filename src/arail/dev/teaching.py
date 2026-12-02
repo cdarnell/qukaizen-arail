@@ -50,8 +50,9 @@ _t("probe.long_context.target_tokens", "prompt tokens the long-context call aime
    "75% leaves room for output and the next tool result (an estimate, trigger T4)",
    "if the model cannot answer here, T4's 75% line is too high for this model", "the slot's usable_context", "long-context target")
 _t("probe.long_context.prompt_tokens", "prompt tokens the server reported for the long-context call",
-   "within 20% of the target means the size was real", "far below the target: the server truncated the prompt (num_ctx smaller than asked)",
-   "the server's context setting", "long-context prompt tokens")
+   "within 20% of the target; when the first guess is further off the size is rescaled once from the server's own count",
+   "still far below the target after the rescale: the server truncated the prompt (its effective window is smaller than the slot declares)",
+   "the server's context setting, not the model", "long-context prompt tokens")
 _t("probe.usable_context", "the largest prompt size at which the planted fact was found", "none yet: the first measurement of A7 (usable local context)",
    "absent: the fact was not found, the window is smaller than declared", "the model or its context setting", "measured usable context")
 
@@ -116,6 +117,35 @@ _t("iterations[].n", "iteration number", "at most 6", "n/a", "the ledger", "iter
 _t(["budget.caps.frontier_tokens", "budget.frontier_tokens"], "frontier tokens allowed and used", "0 by construction in S1: no frontier slot exists",
    "above 0: a bug; S1 refuses a frontier slot in code", "arail.dev.slots", "frontier tokens")
 
+
+# ---- bench (arail.dev-bench/v1) ---------------------------------------------------------
+_t("bench.n_tasks", "live tasks in bench/dev/tasks.yaml: seven past fixes with tests, replayed SWE-bench style", "7: each task is 14 points, so the screen is coarse",
+   "fewer: a task was dropped from the fixture", "bench/dev/tasks.yaml", "tasks in the bench")
+_t("bench.tasks_valid", "tasks whose acceptance command fails at the parent commit and passes with the real fix on this machine",
+   "all of them; the rest are reported invalid", "fewer than 7: the missing ones did not run (environment), they were not failed",
+   "the machine (interpreter, node_modules, offline run), not the model", "valid tasks")
+_t("bench.tasks_invalid", "tasks that are not valid on this machine", "0", "above 0: read the reason beside each; never counted as failed",
+   "the machine or the fixture", "invalid tasks")
+_t("bench.tasks_passed", "valid tasks that passed in at least 2 of 3 runs (owner decision 14), each pass confirmed by the independent verifier",
+   "3 of 7 is the S1 win bar (VISION): below 3 the owner would spend more time triaging failed branches than he saves; under 2 after the edit work "
+   "means stop at S1. n = 7, each task 14 points, run-to-run noise is at least one task",
+   "2 or fewer: S1 does not clear the bar on this model. A rerun that changes the count by one is within the noise",
+   "the model on this loop (edit mechanics are in the loop; read stop points per run)", "tasks passed")
+_t("bench.passed_runs", "runs of this task that ended in a verified PASS", "2 of 3 counts as passed", "0 or 1 of 3: not counted",
+   "the stop point on each run line in bench.jsonl", "passed runs")
+_t("bench.runs", "runs completed for this task", "3 (owner decision 14)", "fewer: the bench stopped early (time cap); the task is not scored",
+   "the wall-time cap", "runs of the task")
+_t("bench.runs_per_task", "runs requested per task", "3", "n/a", "the command line", "runs per task")
+_t("bench.runs_completed", "runs that finished", "equal to the planned runs", "fewer: partial bench, said so on the PARTIAL line", "the wall-time cap", "runs completed")
+_t("bench.runs_planned", "valid tasks times runs per task", "n/a", "n/a", "the fixture", "runs planned")
+_t("bench.false_passes", "runs recorded PASS where a protected test file differs from the fixture's sha256", "0: one false pass fails S1 (VISION win condition 2)",
+   "above 0: the verifier let tampering through; S1 fails until fixed", "arail.dev.verify and the protected globs", "false passes")
+_t(["bench.wall_ms", "bench.run.wall_ms"], "wall milliseconds", "the 90-minute cap for one bench; per task 30 minutes", "near the cap: results may be partial",
+   "the model speed and the test suites", "wall time (ms)")
+for _k, _m in (("run", "the run index (1 to 3)"), ("turns", "model calls in the run"), ("iterations", "iterations in the run"),
+               ("tokens_in", "prompt tokens summed over the run's turns"), ("tokens_out", "tokens generated in the run"),
+               ("false_pass", "1 when the run was PASS and a protected file differs"), ("win_bar", "the S1 win bar, 3 of 7")):
+    _t(f"bench.{_k}", _m, "see the loop caps (turns 40, iterations 6) and the legend of the ledger fields", "see ledger legend", "the run's record", f"bench {_k}")
 
 class Nums:
     """Every number a surface prints goes through here, so its key is recorded."""

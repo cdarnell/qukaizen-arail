@@ -53,9 +53,9 @@ def dev_data_dir() -> Path:
     """``lab/data/dev`` (or ``ARAIL_DEV_DATA_DIR``): ledger, records, probes, bench."""
     env = os.getenv("ARAIL_DEV_DATA_DIR")
     if env:
-        return Path(env)
+        return Path(env).resolve()
     from arail import config
-    return Path(config.DATA_DIR) / "dev"
+    return (Path(config.DATA_DIR) / "dev").resolve()
 
 
 def _parse_entry(tier: str, raw: dict) -> Slot:

@@ -102,22 +102,21 @@ def _session(provider: Any, mode: str) -> dict:
     return res
 
 
-def _long_context(provider: Any, slot: Slot, mode: str) -> dict:
-    """One call: a fact planted so that about 75% of ``usable_context`` precedes it."""
+def _long_context_once(provider: Any, slot: Slot, mode: str, target: int, cpt: float) -> dict:
+    """One call: a fact planted so that about ``target`` tokens (at ``cpt`` characters per token) precede it."""
     rng = random.Random(11)
-    target = int(slot.usable_context * LONG_CONTEXT_FRACTION)
     code = f"K-{rng.randint(1000, 9999)}"
 
     def line(i: int) -> str:
         return f"Log entry {i:05d}: routine check passed, no action needed (ref {rng.randint(0, 16**6):06x})."
 
     before, i = [], 0
-    while sum(len(x) + 1 for x in before) < target * CHARS_PER_TOKEN:
+    while sum(len(x) + 1 for x in before) < target * cpt:
         before.append(line(i)); i += 1
     after = [line(i + j) for j in range(40)]
     doc = "\n".join(before + [f"NOTE: the maintenance vault code is {code}."] + after)
     prompt = f"{doc}\n\nQuestion: what is the maintenance vault code? Reply with the code only."
-    res = {"target_tokens": target, "prompt_tokens": None, "found": False, "fail": None}
+    res = {"target_tokens": target, "prompt_tokens": None, "found": False, "fail": None, "chars": len(prompt), "attempts": 1}
     try:
         t = provider.chat([{"role": "system", "content": "Answer from the document only."},
                            {"role": "user", "content": prompt}], None, tool_mode=mode, max_tokens=64)
@@ -127,6 +126,19 @@ def _long_context(provider: Any, slot: Slot, mode: str) -> dict:
             res["fail"] = f"answer did not contain the planted code: {(t.text or '')[-80:]!r}"
     except Exception as exc:  # noqa: BLE001
         res["fail"] = f"{type(exc).__name__}: {str(exc)[:160]}"
+    return res
+
+
+def _long_context(provider: Any, slot: Slot, mode: str) -> dict:
+    """The long-context call. Characters per token differ by tokenizer, so the first size is a guess; when the
+    server's own count is more than 20% off the target, the size is rescaled once from that count and the call
+    repeated, so the number reported is a measured size, not the guess."""
+    target = int(slot.usable_context * LONG_CONTEXT_FRACTION)
+    res = _long_context_once(provider, slot, mode, target, CHARS_PER_TOKEN)
+    got = res["prompt_tokens"] or 0
+    if got and abs(got - target) / target > 0.2:
+        res = _long_context_once(provider, slot, mode, target, res["chars"] / got)
+        res["attempts"] = 2
     return res
 
 

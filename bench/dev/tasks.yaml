@@ -1,0 +1,279 @@
+# arail.dev-bench/v1: seven past fixes replayed on a local model (software-factory S1).
+# Each task: clone the source repo read-only (git clone --shared) into scratch, check out `parent`, add the fix commit's test
+# files (sha256 checked), then run the unchanged S1 loop and verifier. A task whose acceptance command does not fail at parent and
+# pass with the real fix's source files on this machine is reported `invalid`, never counted as failed.
+# Goal texts are the real commit messages, written after the fix (written_after_fix: true).
+schema: arail.dev-bench/v1
+legend: n = 7, each task 14 points, noise at least one task. A task counts as passed for the S1 win at 2 of 3 runs.
+tasks:
+- id: pa-config
+  status: live
+  repo: qukaizen-paperagents
+  remote: git@github-paperagents:cdarnell/qukaizen-paperagents.git
+  parent: 5004075178285bee6c16109dc226fe7b60d5cce4
+  fix: 493c1e1f029b61af5a9c9cd45c9269596d3eab9d
+  tests:
+  - path: tests/observe/paths.test.ts
+    sha256: 6193c2d97525c58a54dc01a65f61d08e51ef36f0f329a319d63b72b00e4d102b
+  fix_source:
+  - path: src/pactl/config.ts
+    added: 2
+    deleted: 2
+  link:
+  - node_modules
+  link_mode: clone
+  acceptance:
+    id: unit
+    kind: test
+    argv:
+    - npx
+    - vitest
+    - run
+    - tests/observe/paths.test.ts
+    cwd: .
+    env: {}
+    timeout_s: 300
+  env_prepare: []
+  written_after_fix: true
+  goal: "fix(pactl): F11 \u2014 config.ts called os.homedir() directly, outside paths.ts\n\npactl/config.ts's legacy API-URL config-file resolution\
+    \ called node:os's\nhomedir() itself instead of going through paths.ts's osHomedir()\nre-export (\xA76 rule 4, T-HOME) \u2014 the one place\
+    \ outside paths.ts and\ncrd/snapshot.ts that's supposed to need the OS home directory at all.\nRouted through osHomedir(); T-HOME's allowlist\
+    \ in\ntests/observe/paths.test.ts tightened to {paths.ts, crd/snapshot.ts}\nnow that pactl/config.ts is compliant."
+- id: arail-doctor
+  status: live
+  repo: qukaizen-arail
+  remote: git@github.com:cdarnell/qukaizen-arail.git
+  parent: 399e6ff810eda4b7c36c6e2b281f75da8f82801e
+  fix: 2eb75e656fb73083b6e7800d5025b8608b683e96
+  tests:
+  - path: tests/test_httpx_family.py
+    sha256: 8ecc1f680aff24344da32ce27e9e8100c6b06b8b88e1f76d34f77bf12ed39627
+  fix_source:
+  - path: src/arail/doctor.py
+    added: 15
+    deleted: 8
+  link: []
+  acceptance:
+    id: unit
+    kind: test
+    argv:
+    - python
+    - -m
+    - pytest
+    - -q
+    - -x
+    - -p
+    - no:cacheprovider
+    - tests/test_httpx_family.py
+    cwd: .
+    env:
+      PYTHONPATH: src
+    timeout_s: 300
+  env_prepare: []
+  written_after_fix: true
+  goal: "fix(doctor): an incomplete egress guard reads INCOMPLETE, not \"?\" (QA-N4)\n\n`./arailctl doctor` printed `egress guard : ? (EgressGuardIncomplete:\
+    \ egress guard\nincomplete ...)` when the guard could not patch a library. In the doctor's report\na `?` means \"could not tell\", and this\
+    \ state is known: the guard names the library\nand the fix. It now prints `egress guard : INCOMPLETE \u2014 <the guard's message>`,\nas the\
+    \ report asks, and records the same required, failed finding (exit status 3\nis unchanged). Any other exception from the install is still\
+    \ `? (<Type>: ...)`.\n\nDR-3 asserts the new line and that the line and the finding carry the same\nmessage (red first against the old doctor);\
+    \ a second test pins that a failure\nwhich is not an incomplete guard still reads as unknown."
+- id: 3de-queuellm
+  status: live
+  repo: qukaizen-3d-eval
+  remote: https://github.com/cdarnell/qukaizen-3deval.git
+  parent: 64c4e1e8c5ac32d9eeabc341092c81b6d5a1f39e
+  fix: 1ec8891a580b43a3ff637b387ef98eeefd5841d4
+  tests:
+  - path: tests/queuellm-model-content-adapter.test.ts
+    sha256: c0c3591ad6c25d925b5ab37d6e266441f45ed49c2cfd9c9f0d68f43761a11fca
+  fix_source:
+  - path: src/targets/queuellm.ts
+    added: 1
+    deleted: 1
+  link:
+  - node_modules
+  acceptance:
+    id: unit
+    kind: test
+    argv:
+    - node
+    - --experimental-strip-types
+    - --test
+    - tests/queuellm-model-content-adapter.test.ts
+    cwd: .
+    env: {}
+    timeout_s: 300
+  env_prepare: []
+  written_after_fix: true
+  goal: 'fix(queuellm): beginBlock content comparison fails closed, with a test (review ASK, TD-W7)'
+- id: arail-nav
+  status: live
+  repo: qukaizen-arail
+  remote: git@github.com:cdarnell/qukaizen-arail.git
+  parent: 539695be564ff7bcb726485746c9962671586d24
+  fix: be08e2238b5a9596f3f481498f61bb67d8d61aa8
+  tests:
+  - path: tests/test_nav_activity_rows_textcontent.py
+    sha256: 83caeda250f41fa271ca219a3313de701eaf829e240a1e71e3aaba416e021a9c
+  fix_source:
+  - path: src/arail/portal/static/nav.js
+    added: 17
+    deleted: 7
+  link: []
+  acceptance:
+    id: unit
+    kind: test
+    argv:
+    - python
+    - -m
+    - pytest
+    - -q
+    - -x
+    - -p
+    - no:cacheprovider
+    - tests/test_nav_activity_rows_textcontent.py
+    cwd: .
+    env:
+      PYTHONPATH: src
+    timeout_s: 300
+  env_prepare: []
+  written_after_fix: true
+  goal: 'fix(portal): Recent-activity rows use textContent, not innerHTML (TD61)'
+- id: ddac-manifest
+  status: live
+  repo: qukaizen-ddac
+  remote: git@github.com:cdarnell/qukaizen-dac.git
+  parent: 830022d3c117e2b278b007067f3755b9ffc1c315
+  fix: 669483c2ab52fe3a99be22372ccc0403b3450652
+  tests:
+  - path: tests/paperagents-manifest-xref.test.ts
+    sha256: c668d4660a521bfc84996763169bcb7d860c52f28a86869d393f1600be4567c9
+  fix_source:
+  - path: src/curation/adapters/paperagents-manifest.ts
+    added: 31
+    deleted: 17
+  link:
+  - node_modules
+  acceptance:
+    id: unit
+    kind: test
+    argv:
+    - node
+    - --experimental-strip-types
+    - --test
+    - tests/paperagents-manifest-xref.test.ts
+    cwd: .
+    env: {}
+    timeout_s: 300
+  env_prepare: []
+  written_after_fix: true
+  goal: 'fix(paperagents-manifest): fail closed when check-manifest-world.mjs is missing
+
+
+    Step 4 skipped the manifest/WorldSpec/terms.json cross-reference gate
+
+    silently when ../qukaizen-site or its script was absent, returning a
+
+    false green. Extract it to runManifestWorldCheck(siteRoot, slug), which
+
+    throws an actionable error on a missing script, and test it against
+
+    temp site roots. Edit stays within the 2026-10-07 carve-out.'
+- id: buddy-cli
+  status: live
+  repo: qukaizen-buddy
+  remote: https://github.com/cdarnell/qukaizen-buddy.git
+  parent: 5e43f384081c0a6cc80eac64e850f28d10a39760
+  fix: 56cc1670e6bbf771cbd582e1e033721792a3aba6
+  tests:
+  - path: buddy/tests/test_cli.py
+    sha256: 526007e5a893c0d7a33ca6ab41d8ab59f8420b146d16381d7cbbde7c349a1325
+  fix_source:
+  - path: buddy/src/buddy/cli.py
+    added: 2
+    deleted: 1
+  link: []
+  acceptance:
+    id: unit
+    kind: test
+    argv:
+    - python
+    - -m
+    - pytest
+    - -q
+    - -x
+    - -p
+    - no:cacheprovider
+    - tests/test_cli.py
+    cwd: buddy
+    env:
+      PYTHONPATH: src
+    timeout_s: 300
+  env_prepare: []
+  written_after_fix: true
+  goal: 'fix(buddy-s5): the runner subcommand accepts --home after it, which is how the launchd job spells it
+
+
+    The architecture''s ProgramArguments (python -I -m buddy runner --home HOME) did not parse: --home is a global option and sat after the subcommand.
+    Found by
+
+    starting the runner as a real process in the live harness.'
+- id: site-board
+  status: live
+  repo: qukaizen-site
+  remote: git@github.com:cdarnell/qukaizen-site.git
+  parent: 64ba304b1dea5f6568905c767fcdbb525bd9e303
+  fix: 2f4d3ab95443dde57e28ff20ccb09f770d455d37
+  tests:
+  - path: scripts/test-3d-eval.mts
+    sha256: d35ae1a7c4a29a1029bdb0048c48d4a531874ddb800476ac7ce15801a29ecb02
+  fix_source:
+  - path: scripts/lib/3d-eval-board-cards.mts
+    added: 19
+    deleted: 1
+  link:
+  - node_modules
+  acceptance:
+    id: unit
+    kind: test
+    argv:
+    - node
+    - --experimental-strip-types
+    - scripts/test-3d-eval.mts
+    cwd: .
+    env: {}
+    timeout_s: 300
+  env_prepare: []
+  written_after_fix: true
+  goal: 'fix(3deval): boardCardProblems reports a malformed World file instead of throwing (QA-3)
+
+
+    A World file whose bytes match the pin but is null, has non-list terms, a null card, a
+
+    card with no slug or term, or an aka that is not a list of strings now yields a problem.
+
+    Nine fixtures in test:3deval.'
+- id: pa-import
+  status: dropped
+  repo: qukaizen-paperagents
+  remote: git@github-paperagents:cdarnell/qukaizen-paperagents.git
+  parent: 4af1f8314b7b0cc05272f8adc10ab862347c4740
+  fix: 9a7e8ae3f142eabec3bf7af7d50c48666d4152f7
+  reason: acceptance command does not pass with the real fix in a clean clone (needs a built dist/ or a Python env this machine lacks)
+  revive_when: revive when env.prepare can build dist/ offline
+- id: pa-hook
+  status: dropped
+  repo: qukaizen-paperagents
+  remote: git@github-paperagents:cdarnell/qukaizen-paperagents.git
+  parent: d0b1082065c94e6de6ba92d536331fdbe1e45398
+  fix: 5c2a5ca52cb987f3f57165d436ffb6db366040be
+  reason: acceptance command does not pass with the real fix in a clean clone (needs a built dist/ or a Python env this machine lacks)
+  revive_when: revive when env.prepare can build dist/ offline
+- id: nuc-spans
+  status: dropped
+  repo: qukaizen-nucleus
+  remote: git@github.com:cdarnell/qukaizen-nucleus.git
+  parent: 23b09535ce5406756e178b7b5ff8bb1136669773
+  fix: 133afacd73678b12aa2a698877920b70dd9e8ead
+  reason: acceptance command does not pass with the real fix in a clean clone (needs a built dist/ or a Python env this machine lacks)
+  revive_when: revive with a Python 3.11 interpreter for qukaizen-nucleus
