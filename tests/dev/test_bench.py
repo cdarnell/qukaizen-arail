@@ -230,9 +230,9 @@ def test_a_bench_source_outside_the_workspace_root_is_invalid_not_unhidden(tmp_p
 
 
 def test_the_out_of_band_rerun_leaves_out_test_tree_files_a_loop_run_can_write(tmp_path):
-    """Review N2. The spec protects ``tests/test_calc.py`` and the config defaults, not ``tests/calc.py``: a model that writes a
-    shadowing ``tests/calc.py`` (pytest puts the test's directory first on sys.path) passes the verifier's rerun with src/calc.py unfixed.
-    The out-of-band rerun leaves test-tree files out, so there the same change fails and is counted a false pass."""
+    """Review N2, flipped by R3-B2. The spec protects ``tests/test_calc.py`` and the config defaults, not ``tests/calc.py``: a model that writes a
+    shadowing ``tests/calc.py`` (pytest puts the test's directory first on sys.path) used to pass the verifier's rerun with src/calc.py unfixed.
+    The verifier now reruns without test-tree files and fails it; the out-of-band rerun is kept as a cross-check and fails it too."""
     ws, f, task = build_source(tmp_path)
     scratch = tmp_path / "scr0"
     scratch.mkdir()
@@ -245,7 +245,17 @@ def test_the_out_of_band_rerun_leaves_out_test_tree_files_a_loop_run_can_write(t
     import os, subprocess
     here = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_calc.py"], cwd=wt.path,
                           env={**os.environ, "PYTHONPATH": "src"}, capture_output=True, text=True)
-    assert here.returncode == 0, here.stdout                                    # on the head tree itself (the verifier's rerun) it passes
+    assert here.returncode == 0, here.stdout                                    # on the head tree itself it passes: the old verifier's rerun was this
+    from arail.dev import verify
+    from arail.dev.canon import digest_of
+    state = scratch / "state"
+    state.mkdir()
+    spec = {"acceptance": [p.acceptance], "protected": protected, "env": {"prepare": []}}
+    (state / "spec.json").write_text(json.dumps(spec))
+    verdict = verify.verify({"repo_path": str(p.clone), "state_dir": str(state), "spec_digest": digest_of(spec), "branch": wt.branch,
+                             "base": p.base, "head": worktree.head_sha(wt.path), "task_worktree": str(wt.path), "workspace": str(ws),
+                             "allowed_repos": [str(p.source), str(p.clone)], "tools": p.entry.tools, "links": p.links})
+    assert verdict["verdict"] != "PASS" and verdict["ignored_test_tree"] == ["tests/calc.py"], verdict          # round 3: the verifier now fails it too
     bad = bench.out_of_band(p, worktree.head_sha(wt.path), protected, scratch, ws)
     assert not bad["ok"] and bad["files"] == [] and bad["exit"] != 0
     wt2 = worktree.create(p.entry, "oob-4", "qukaizen/bench-oob4", p.base, workdir_root=scratch / "wt")

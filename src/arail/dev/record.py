@@ -111,6 +111,7 @@ def build_pinned(job: Any, out: loop.Outcome, summ: Optional[dict]) -> dict:
         "budget": {"caps": {"frontier_tokens": 0, "cost_usd": "0.000000"}, "frontier_tokens": 0,
                    "cost_usd": "0.000000", "cost_basis": "local"},
         "verdict": out.verdict,
+        "ignored_test_tree": list(ver.get("ignored_test_tree") or []),
         "verdict_reason": _unlocal(out.reason, job),
         "teaching_digest": teaching.teaching_digest(),
         "train_eligible": False,

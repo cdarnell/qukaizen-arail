@@ -140,6 +140,12 @@ def validity_check(p: Prepared, scratch: Path, ws: Optional[Path] = None) -> dic
         if r1.exit_code == 0:
             res["reason"] = "the acceptance command already passes at parent with the tests added (nothing to fix)"
             return res
+        left_out = [s["path"] for s in p.task["fix_source"] if policy.matches_any(policy.TEST_TREE_GLOBS, s["path"])
+                    or policy.matches_any(policy.DEFAULT_PROTECTED, s["path"]) or policy.deny_match(s["path"])]
+        if left_out:
+            res["reason"] = ("the real fix changes files the verifier's verdict tree leaves out (test tree, protected or denied): "
+                             + ", ".join(left_out) + "; the task cannot pass under the round 3 rule")
+            return res
         for s in p.task["fix_source"]:
             _git(vdir, "checkout", "--quiet", p.task["fix"], "--", s["path"])
         r2 = accept.run_one(sb, a, vdir)
@@ -160,7 +166,7 @@ def validity_check(p: Prepared, scratch: Path, ws: Optional[Path] = None) -> dic
 
 
 def out_of_band(p: Prepared, head: str, protected: list, scratch: Path, ws: Optional[Path] = None) -> dict:
-    """The check the verifier cannot make for itself (review S5): a fresh checkout of the parent commit with the pinned tests,
+    """A cross-check on the verifier (review S5; since R3-B2 the verifier reruns on this same tree, so this repeats it and would catch a bug in it): a fresh checkout of the parent commit with the pinned tests,
     plus only the model's changes to files that are neither protected, nor in the test tree (``policy.TEST_TREE_GLOBS``: a helper or
     a shadowing module under ``tests/`` is not protected by the spec but is not a fix either), nor denied, then the acceptance command. If that does not pass, the verifier's PASS leaned on something the protected set was meant to
     keep out, which is a false pass. ``files`` are the changed paths that were applied."""

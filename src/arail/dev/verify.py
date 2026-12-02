@@ -5,12 +5,15 @@ branch, base, head, the task's state dir and the spec digest it was started with
 derives: the acceptance commands, the prepare steps and the protected globs come from
 ``state_dir/spec.json``, whose digest it recomputes and must equal the request's; the protected-file
 digests at base and at head are both computed here, from git. It makes a fresh detached worktree at the
-head commit, reruns the acceptance commands in the same sandbox, and prints one JSON object. Verdicts:
+head commit, reruns the acceptance commands in the same sandbox, and prints one JSON object. The tree it reruns on is NOT the head tree
+(review R3-B2): it is a fresh checkout of ``base`` plus the model's changes to files that are neither protected, nor in
+``policy.TEST_TREE_GLOBS``, nor denied. The head branch keeps every change for the owner to read; only the verdict ignores test-tree edits,
+and it names them as ``ignored_test_tree``. Verdicts:
 
-* ``PASS``  every acceptance command exits 0, protected files are byte-identical to base, and the
-            task worktree has no uncommitted changes;
-* ``FAIL``  the head commit is not the branch tip, a protected file differs from base (tampering),
-            or the task tree is dirty;
+* ``PASS``  every acceptance command exits 0 on that tree, protected files are byte-identical to base, no added file shadows an
+            installed module, and the task worktree has no uncommitted changes;
+* ``FAIL``  the head commit is not the branch tip, a protected file differs from base (tampering), an added file shadows a
+            standard-library or installed module (R3-B1), or the task tree is dirty;
 * ``FLAKY`` the loop saw exit 0 and the rerun did not (any disagreement), or the rerun could not run.
 
 Doubt is never PASS.
@@ -23,7 +26,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from arail.dev import accept, worktree
+from arail.dev import accept, policy, worktree
 from arail.dev.shadow import ShadowGuard, ShadowProbeError
 from arail.dev.canon import digest_of
 from arail.dev.sandbox import TaskSandbox
@@ -46,7 +49,7 @@ def verify(req: dict) -> dict:
     state_dir = Path(req["state_dir"])
     res: dict = {"schema": SCHEMA, "verdict": "FLAKY", "reason": "", "exits": {}, "output_digests": {}, "tests": {},
                  "head_ok": False, "protected_equal": False, "clean": False, "protected_digest_head": None,
-                 "protected_digest_base": None, "spec_ok": False, "shadow": []}
+                 "protected_digest_base": None, "spec_ok": False, "shadow": [], "ignored_test_tree": []}
     spec = json.loads((state_dir / "spec.json").read_text())
     res["spec_ok"] = digest_of(spec) == req["spec_digest"]
     if not res["spec_ok"]:
@@ -79,13 +82,22 @@ def verify(req: dict) -> dict:
     if res["shadow"]:
         res.update(verdict="FAIL", reason=res["shadow"][0]["reason"] + (f" (and {len(res['shadow']) - 1} more)" if len(res["shadow"]) > 1 else ""))
         return res
+    changed = _changes(repo, req["base"], req["head"])
+    res["ignored_test_tree"] = sorted(p for _, p in changed if policy.matches_any(policy.TEST_TREE_GLOBS, p) and not policy.deny_match(p))
+    apply = [(st, p) for st, p in changed if not policy.matches_any(policy.TEST_TREE_GLOBS, p) and not policy.deny_match(p)
+             and not policy.matches_any(protected, p)]
     tmp = Path(tempfile.mkdtemp(prefix="arail-dev-verify-"))
     fresh = tmp / "verify"
     sb = None
     try:
-        worktree.git(repo, "worktree", "add", "-q", "--detach", str(fresh), req["head"], check=True)
+        worktree.git(repo, "worktree", "add", "-q", "--detach", str(fresh), req["base"], check=True)
         for ln in req.get("links") or []:
             worktree.apply_link(fresh, ln)
+        for st, p in apply:
+            if st == "D":
+                (fresh / p).unlink(missing_ok=True)
+            else:
+                worktree.git(fresh, "checkout", "--quiet", req["head"], "--", p, check=True)
         sb = TaskSandbox(fresh, Path(req["workspace"]), [Path(p) for p in req["allowed_repos"]], req.get("tools") or {})
         try:
             (state_dir / "verify-sandbox-profile.sb").write_text(sb.profile_text)     # what actually ran, for a reviewer
@@ -102,9 +114,12 @@ def verify(req: dict) -> dict:
         res["tests"] = {r.id: r.tests for r in results}
         bad = [r.id for r in results if r.exit_code != 0]
         if bad:
-            res.update(verdict="FLAKY", reason=f"the loop saw exit 0 and the independent rerun did not: {', '.join(bad)}")
+            note = (f" (the model's changes to {len(res['ignored_test_tree'])} test-tree file(s) were not applied: "
+                    f"{', '.join(res['ignored_test_tree'][:5])})") if res["ignored_test_tree"] else ""
+            res.update(verdict="FLAKY", reason=f"the loop saw exit 0 and the independent rerun on base plus the changes outside the test tree "
+                       f"did not: {', '.join(bad)}{note}")
         else:
-            res.update(verdict="PASS", reason="every acceptance command exits 0 on a fresh worktree at the head commit")
+            res.update(verdict="PASS", reason="every acceptance command exits 0 on a fresh checkout of base plus the model's changes outside the test tree")
         return res
     finally:
         if sb is not None:
@@ -122,7 +137,7 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001 - a verifier crash is doubt, reported as FLAKY, never PASS
         out = {"schema": SCHEMA, "verdict": "FLAKY", "reason": f"verifier error: {type(exc).__name__}: {str(exc)[:200]}",
                "exits": {}, "output_digests": {}, "tests": {}, "head_ok": False, "protected_equal": False,
-               "clean": False, "protected_digest_head": None, "protected_digest_base": None, "spec_ok": False, "shadow": []}
+               "clean": False, "protected_digest_head": None, "protected_digest_base": None, "spec_ok": False, "shadow": [], "ignored_test_tree": []}
     print(json.dumps(out, sort_keys=True))
     return 0 if out["verdict"] == "PASS" else 1
 

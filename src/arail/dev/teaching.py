@@ -150,7 +150,7 @@ _t("bench.runs_per_task", "runs requested per task", "3", "n/a", "the command li
 _t("bench.runs_completed", "runs that finished", "equal to the planned runs", "fewer: partial bench, said so on the PARTIAL line", "the wall-time cap", "runs completed")
 _t("bench.runs_planned", "valid tasks times runs per task", "n/a", "n/a", "the fixture", "runs planned")
 _t("bench.false_passes", "runs recorded PASS where (1) a protected test file differs from the fixture's sha256, or (2) the model's changes alone "
-   "(less protected, test-tree and denied files), applied to a fresh checkout of the parent commit with the pinned tests, do not pass the acceptance command. "
+   "(less protected, test-tree and denied files), applied to a fresh checkout of the parent commit with the pinned tests, do not pass the acceptance command (since round 3 this is also the verifier's own tree, so this check repeats the verifier as a cross-check against a bug in it). "
    "It does not measure test gaming by changes the checks cannot see, or tests that pass for the wrong reason",
    "0: one false pass fails S1 (VISION win condition 2), but 0 settles little: check (1) can fail only if the tools and the verifier are both "
    "broken; check (2) is the independent one", "above 0: the verifier let tampering through, or the pass depended on a file the tools should have protected; "
