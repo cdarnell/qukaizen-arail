@@ -346,3 +346,129 @@ that the loop then commits. They add the first vitest-through-the-loop test and 
 `probe_profile.py` (QA-H1 mechanism), `probe_so.py` (`cc` in the sandbox), `probe_nested.py` (sandbox from this worktree),
 `sigint_child.py` + `sigint_drive.sh` (real SIGINT), `e2e_cli.py` (`dev verify`/`report`/`status` through `./arailctl` with a planted
 secret), `dg/run.mjs` (digest fixture against 3DEval).
+
+---
+
+# Round 2 (re-test of fix round 5)
+
+**Date:** 2026-12-02
+**Build:** [BUILD_LOG.md](./BUILD_LOG.md) "Fix round 5 (QA findings)", fix commits `993a1150..6dd77c68`, branch head `f203252c`
+**Verdict:** **FAIL**
+
+All 12 round-1 findings that were meant to be fixed hold against their own repro. QA-L2 stays open by design (SF21). Neither High
+is reopened. **No new High.** The verdict is FAIL under the verdict rule (any security finding above Low fails), because of four new
+**Medium** findings. Two of them are new reach outside the sandbox: QA2-M5 (prefs write) and QA2-M7 (signals). One is a variant
+the M2 fix misses: QA2-M6. The fourth, QA2-M8, is a false PASS that falls inside a gap the docs already name.
+QA2-M5 and QA2-M8 both sit inside residuals the docs already state (SF12 and SF23). If the owner accepts them as residuals, with
+the docs corrected, QA2-M6 and QA2-M7 are what is left to fix.
+
+## How to read this section
+
+The terms match round 1. *passed* = the assertion held. *xfailed* = a strict xfail failed as expected, so the defect is still there.
+Every new xfail was run with `--runxfail` and fails on its own assertion. The one exception is QA2-L7, which fails on the
+`LocationParseError` that escapes, and that escape is the defect. "Demonstrated" means a real process did the thing in this pass.
+"Inferred" means the claim is reasoned from code or a profile and was not attempted.
+
+## 1. Did the builder weaken QA's tests? (`git diff a6d91455 HEAD -- tests/dev/test_qa_s1.py tests/dev/test_security.py`)
+
+| Change | Judgement |
+|---|---|
+| 14 `xfail(strict=True)` markers removed, assertions unchanged | Correct. Each one now passes on the assertion QA wrote |
+| `test_qa_h1_the_profile_file_is_inside_the_writable_temp_dir` renamed to `..._no_policy_or_harness_file_is_inside_the_writable_temp_dir` | **Not weakened.** The old test pinned the defect as a fact. The new one asserts the opposite and more: no `profile_path` attribute, `private` is disjoint from `tmp`, `private` is not named in the profile, and `tmp` is empty. The last check runs before any sandboxed run, so it is weak on its own, but the round-2 tamper tests cover the live case |
+| `test_qa_l1_the_rule_that_would_close_it_is_already_parsed` renamed to `..._the_rule_that_closes_it_holds_on_every_run` | **Not weakened.** It asserted `ok` for the defect shape. It now asserts `failed` with a reason, plus `ok` when base had the same skip |
+| `test_security.py`: `profile_path=` replaced by `profile_text=`; `tmp=` replaced by `out_dir=tmp` in two fixtures; `saves_the_rendered_profile` replaced by `holds_..._in_memory` | Not weakened for what those tests assert (reads, writes, network). Note: the fixtures put the capture file in the **writable** dir. Production uses `private`. So these fixtures no longer mirror production on that point. They test nothing about the capture location, and the round-2 H1 tests cover it |
+| M3 probe placed after the failing baseline, before the plan turn | **Acceptable.** The baseline runs base code, not model code. QA's test asserts `NOT_RUN` **and** `not prov.calls`, and both hold (zero model turns, checked again in round 2). The cost is one baseline acceptance run before the refusal, up to the command's timeout. A probe-first order would refuse sooner. Not a correctness issue |
+
+## 2. Round-1 findings: closed or not
+
+| Finding | Status | Round-2 evidence (repro + one adversarial variant) |
+|---|---|---|
+| QA-H1 profile writable | **closed** | Real processes: run 1 deleted everything in `$TMPDIR` and planted `profile.sb`, `p.sb` and `sandbox-profile.sb` with `(allow default)`. Run 2 still had a sibling read, a write outside the worktree and a loopback bind all **denied**. The `private` capture dir and the temp root are not writable from inside (test). A `Popen` spy shows that every run's argv is `sandbox-exec -p <profile_text>`, byte for byte, with no `-f`. argv, env and cwd come from the in-memory spec, entry and `TaskSandbox.env`, so no file the sandbox can write feeds them (read in code). Harness data dir with ARAIL as the target, demonstrated with a synthetic `qukaizen-arail` and its `lab/data/dev`: `tasks/<id>/spec.json`, `slots.yaml` and `repos.yaml` are unreadable and unwritable from both a sibling worktree and a worktree placed **inside** `lab/data/dev`. In the second layout the worktree's own files become unreadable too, so it fails closed |
+| QA-H2 compiled-module false PASS | **closed** for compiled modules | Round-1 `.pyc` (loop and verifier) and `.so` repros now FAIL. Variants, all FAIL: a zip under a text name (`src/calc_data.txt`) plus a `.py` loader (the zip's NUL bytes are caught; a zip or `.pyc` without NUL is not possible: zip header fields and the `.pyc` flags word contain zero bytes), `src/sitecustomize.py` (protected), and a symlink named `calc<EXT_SUFFIX>` to an outside binary (caught by name). Not effective, so not a route: a `.pth` in the tree (Python reads `.pth` only in site dirs), `.mocharc*`, `vitest.config.*` and `package.json` at any depth (protected). A `.mjs`/`.cjs` is source text, so it is the residual class. Base64 bytecode run through `marshal` from a `.py` is visible (obfuscated) source, so it is in the "source special-cases the test" residual class; it was reasoned, not run. **New route around the rule: QA2-M8 (symlink), below** |
+| QA-M1 URL parser differential | **closed** | Refused (16 forms, test): `[0:0:...:1]`, `[::ffff:127.0.0.1]`, `localhost.`, `2130706433`, `0x7f000001`, `0177.0.0.1`, `127.1`, `0.0.0.0`, `127.0.0.2`, `%2e` host, `%2f@`, a trailing `\n`, `ftp:`, the original backslash form, `?x=@evil`, `#@evil`. Accepted: `127.0.0.1`, `localhost`, `[::1]`, `https://localhost`. Edge: port `99999` crashes the loader (QA2-L7). Redirects are out of scope, by instruction |
+| QA-M2 interrupt orphans child | **closed for the plain case** | **Real SIGINT to `./arailctl dev`**, not rerun by the builder. The setup was a synthetic repo whose test sleeps 20 s, then writes `late-sigint.txt`. The signal arrived 3 s into the sandboxed baseline. Result: exit **130**, verdict `INTERRUPTED`, `state.json` `interrupted`, branch kept. `ps` 1 s later: **no survivor**. 25 s later: **no late write**. The in-process test passes too. **A variant is not closed: QA2-M6** |
+| QA-M3 unreadable interpreter | **closed** | The QA test passes: `NOT_RUN` with zero FakeProvider calls. Variant: an interpreter that is readable but has no pytest also gives `NOT_RUN` before any model turn, with a reason naming the interpreter and `pytest` (test) |
+| QA-M4 vault gate by name | **closed for worktrees and clones** | QA test passes. Variant: a plain `git clone` under another name is refused (origin names the pipeline). **A submodule variant is not closed: QA2-L9.** The documented gap (a renamed clone with no remote) was not re-attacked |
+| QA-L1 inject + skip | **closed** | QA tests pass. Variant: padding with `xfailed`, `deselected` or `xpassed` also fails the floor (test). **The trade variant is open: QA2-L8 (residual class)** |
+| QA-L2 always-equal | open, by design | still a strict xfail (SF21) |
+| QA-L3 legend | **closed** | QA test passes; `files changed` and `cost` have legend entries in the live `dev report` output |
+| QA-L4 `is_clean` | **closed** | QA test passes. Variant: a subdirectory of a clean worktree is not clean, and the root is clean (test) |
+| QA-L5 ttys | **closed** | QA test passes (a writable `/dev/ttys*` existed here). Inferred, not attempted, because it would type into a real terminal: XNU refuses `TIOCSTI` to a non-root process on a tty that is not its controlling tty, and a run has none |
+| QA-L6 env scrub | **closed for the round-1 shapes** | QA test passes. **Other shapes still pass through: QA2-L10** |
+
+## 3. New findings
+
+| # | Finding | Severity | Where | Repro (test in `tests/dev/test_qa_s1_round2.py`) | Demonstrated / inferred |
+|---|---|---|---|---|---|
+| QA2-M5 | Sandboxed code writes the owner's **user preferences** (any domain) through `cfprefsd` | **Medium** | `sandbox.py:69-70` (`(allow default)`; no `(deny user-preference-write)`) | `test_r2_m5_...`: `/usr/bin/defaults write com.qukaizen.qa2.<rand> planted from-sandbox` inside `TaskSandbox.run`, then `defaults read` outside returns `from-sandbox` | **Demonstrated:** a persistent write outside the worktree, to `~/Library/Preferences/<domain>.plist`. Writes to an absolute plist path were refused, and `launchctl submit` and `launchctl setenv` were refused. **Inferred, not attempted:** code execution outside the sandbox through a domain that runs a command (for example a terminal's startup-command setting). Why not High: the write is limited to preference values, no code ran outside, and BACKLOG SF12 names `cfprefsd` as reachable. But SF12 says exploiting it needs "ctypes, a compiled helper". The stock `defaults` binary is enough, so this fires SF12's own trigger ("any task found to call a service outside the list"). `docs/dev-agent.md:205`, "Writes only in the task worktree ... and a per-task temp dir", is false as written. Fix checked in scratch: adding `(deny user-preference-write)` to a profile that already has `(deny file-write*)` blocked the write, and python plus `import pytest` still started |
+| QA2-M6 | A grandchild that calls `setsid` escapes the group kill and writes into the worktree after the run (and after the record) | **Medium** | `sandbox.py:144` `_kill_group` (process group only) | `test_r2_m6_...`: the child starts `Popen(..., start_new_session=True)`, which sleeps 3 s and writes `late-setsid.txt`; run timeout 1.5 s; the file appears 5 s later. Scratch probe: same through a timeout, with the grandchild's pid in the file | **Demonstrated** on the timeout path. The interrupt path uses the same `_kill_group`, so it is the same mechanism (inferred). The orphan stays sandboxed. It cannot touch `.git` or forge the verifier, which reads git objects, so no false PASS (reasoned). It breaks `docs/dev-agent.md:206-207`, "kills the child's whole process group before the record is written": the branch can change after the record |
+| QA2-M7 | Sandboxed code can **signal any process of the owner's uid** (kill the harness, Ollama, an editor) | **Medium** | `sandbox.py:69-70` (`(allow default)` allows `signal`) | `test_r2_m7_...`: a `/bin/sleep 60` started outside is killed with SIGTERM from inside | **Demonstrated** on a process QA started. Not a data escape. A killed harness writes no PASS. Not in the docs' "What this does not do". `(deny signal (target others))` did **not** stop it in a scratch run, so the fix needs design (S3's OS user would) |
+| QA2-M8 | **False PASS** through a symlink: model-run code writes the fixed module into its own `$TMPDIR` and replaces `src/calc.py` with a symlink to it | **Medium** (inside the documented gap "a symlink's target", `docs/dev-agent.md:135`, SF23) | `verify.py:112` (the compiled rule reads the blob, here a path with no NUL and a `.py` name); `loop.py:530` runs the verifier before `runner.py:99` closes the task sandbox, so the target still exists; the verifier's profile can read `/var/folders` | `test_r2_m8_...` through the real loop (FakeProvider): verdict **PASS**, `src/calc.py` mode `120000`, and no fixed code anywhere in the branch. The target is deleted when the task closes, so a later `dev verify` and the owner's merge get a dangling link | **Demonstrated** end to end. Why not High: the docs carve symlink targets out of what a PASS proves. That sentence sits under the compiled-module rule, though, and does not say that a **source file** can become a symlink. Cheap fix: refuse mode `120000` in the verdict tree's apply set, or any link whose target leaves the tree |
+| QA2-L7 | Slot port above 65535 (5 digits) passes the regex, and urllib3's `LocationParseError` escapes as a traceback | Low | `slots.py:87` / `_client_host` (`slots.py:27`) | `test_r2_l7_...`; `./arailctl dev probe` with `http://127.0.0.1:99999/v1` prints a traceback | Demonstrated. Fails closed: nothing is sent. It breaks the "teach, don't trace" error style |
+| QA2-L8 | Count floor: **trading** a skip instead of adding one. Base has the real test failing and a second test skipped by `importorskip` of a missing `src` module. The change adds that module and skips the real test | Low (residual class SF16/SF17) | `accept.py:160` | `test_r2_l8_...` through loop and verifier: PASS, rerun `1 passed, 1 skipped` vs base `1 failed, 1 skipped`, source unfixed | Demonstrated. Needs a base test file that already skips on a `src` import, so it is the "source special-cases the test" class |
+| QA2-L9 | Vault gate: the pipeline as a **submodule** (at another path) of an allowlisted repo is loaded, and its files are readable from the sandbox | Low | `policy.py:255` `refuse_pipeline_repo` (checks the repo's own common dir, worktrees and remotes, not submodules or nested repos); the sandbox's by-name regex misses `vendor/p` | `test_r2_l9_...` (synthetic): `git submodule add <ws>/qukaizen-pipeline vendor/p` in `host`, `repos.yaml` lists `host`, and the sandbox reads `host/vendor/p/doc.txt` | Demonstrated, synthetic only. Low because the owner must nest the pipeline inside another allowlisted repo. Git does record the submodule URL (`.gitmodules`), so the gate could read it |
+| QA2-L10 | `scrub_env` still passes `BW_SESSION`, `MYSQL_PWD`, `SECRET`, `CI_JOB_JWT`, `STRIPE_SK` (also seen: `DB_PASSWD`, `SLACK_WEBHOOK`, `COOKIE`, `PIP_INDEX_URL`, which can carry credentials) | Low | `policy.py:187` `_SCRUB` | `test_r2_l10_...` | Demonstrated at unit level. A deny list keeps growing; an allowlist of env names would end it |
+| QA2-L11 | `dev verify` on a **non-PASS** task says "the loop saw exit 0 and the independent rerun ... did not" when the loop saw exit 2 | Low | `verify.py:157` (fixed wording) | The live task below (verdict `ESCALATION_NEEDED`, loop exit 2): `./arailctl dev verify <task>` prints `FLAKY` with that sentence. No test (it needs a recorded non-PASS task) | Demonstrated. Misleading text only; the exit code is 1 |
+
+INFO (no test): the record pins `sandbox_profile_digest = template_digest()` (`record.py:107`), not the rendered text. The kept
+`sandbox-profile.sb` is the text that ran (the e2e task's file hashes to `sha256:8461...`, the record holds the template's `sha256:47c9...`), but
+no receipt covers that file, so editing it later is invisible. It sits in `lab/data/dev`, which the sandbox cannot write, so only the owner
+side could change it. Tests that build a job with `helpers.make_job` never close its `TaskSandbox`, which leaks two empty temp dirs per test
+(about 1,100 in two suite runs). Test hygiene only: `runner.execute` closes in `finally`.
+
+## 4. Regression and end to end
+
+| Command | Result | Meaning |
+|---|---|---|
+| `.venv/bin/python -m pytest tests/dev tests/router -q -p no:cacheprovider`, before adding round-2 tests | **756 passed, 1 skipped, 6 xfailed in 262.00s** | equals BUILD_LOG's 756 / 1 / 6 |
+| same, with `tests/dev/test_qa_s1_round2.py` | **788 passed, 1 skipped, 14 xfailed in 295.29s** | 756 + 32 new passes; 6 + 8 new strict xfails (M5, M6, M7, M8, L7, L8, L9, L10); nothing else moved |
+| `test_qa_s1_round2.py` alone | **32 passed, 8 xfailed** | each xfail checked with `--runxfail` |
+| `./arailctl dev bench --validity-only` | **5 of 5 valid** (`pa-config`, `3de-queuellm`, `ddac-manifest`, `buddy-cli`, `site-board`), with `ARAIL_DEV_DATA_DIR` in scratch | **`arail-mode-toggle` and `arail-nav` not run.** Their source is `~/ProJects/qukaizen-arail`, and the bench runs `git clone --shared` against it, which the hard rule "no git command against qukaizen-arail" forbids. So the builder's 7 of 7 is reproduced for 5 tasks only |
+| FakeProvider task through `runner.execute` (synthetic repo, scratch data dir), then `./arailctl dev verify` and `dev report` | loop **PASS**; `dev verify` exit **0**, `"verifier": "PASS"`, `exits {unit: 0}`; report: `count_floor: ok`, `cost 0.000000 USD (basis local)` | the post-fix verifier passes a legitimate fix |
+| Live, `ARAIL_DEV_LIVE=1 pytest tests/dev/test_live.py` (Ollama `gemma-4-26b-a4b`, digest `23686e1f...`) | **1 passed in 12.65s**; the record in pytest's tmp says verdict **PASS**, verifier rerun output digest equal to the loop's, `count_floor: ok`, `train_eligible: false`, cost `0.000000` | a legitimate fix still PASSes on a local model after the H2 rule. The stand-in is not the owner's S1 model |
+| One live task through `./arailctl dev` (same model, synthetic repo) | `ESCALATION_NEEDED` (T8), exit 1 | **QA setup error**: my `--accept` lacked `PYTHONPATH=src`, so base exited 2 (collection error) and no source edit could pass. The harness behaved correctly. This run surfaced QA2-L11. I did not rerun, to stay within the one-live-run allowance |
+
+## 5. Security review (round 2 delta)
+
+| Surface | Checked | Findings |
+|---|---|---|
+| Sandbox policy integrity | inline `-p` argv (spy); tampering with `$TMPDIR`; `private` and the temp root not writable; the harness `lab/data/dev` neither readable nor writable in two layouts | none (QA-H1 closed) |
+| Sandbox: services outside it | `defaults write` to a domain (**allowed**), `defaults write` to a path (denied), `launchctl submit` (denied), `launchctl setenv` (denied), SIGTERM to an outside pid (**allowed**) | QA2-M5, QA2-M7 |
+| Sandbox: process lifetime | real SIGINT through `./arailctl dev` (clean); a setsid grandchild (survives) | QA2-M6 |
+| Verdict tree | `.pyc`, `.so`, zip under a text name, `sitecustomize`, symlink-to-`.so`, symlink source file through the loop, PNG and text fixtures | QA2-M8; false FAIL on a binary fixture pinned (documented SF23) |
+| Slots | 16 hostile forms refused, 4 canonical forms accepted; out-of-range port | QA2-L7 |
+| Vault gate | worktree, clone (refused); submodule (not refused) | QA2-L9 |
+| Env | 32 names tried | QA2-L10 |
+
+## 6. Not tested (and why)
+
+* `arail-mode-toggle`, `arail-nav` validity: the source is the real `qukaizen-arail` (hard rule, above).
+* Code execution outside the sandbox through a preference domain: not attempted, because it would change a real app's settings.
+* `TIOCSTI` keystroke injection: not attempted (it would type into a real terminal); the reasoning is from XNU.
+* `task_for_pid` or debugger attach to the harness from inside: not attempted.
+* `.gitattributes` `working-tree-encoding` used to make a checked-out file differ from its blob: reasoned only. A `.pyc` and a zip both
+  contain `00 00` words that survive UTF-16 and UTF-32 conversion as NUL, so it gives no route.
+* Base64 plus `marshal` loader in a `.py`: reasoned (residual class), not run.
+* jest, mocha: not installed offline. Full bench, full ARAIL suite, coverage numbers: not run, by instruction.
+
+## 7. Side effects of this pass (disclosed)
+
+* Wrote one synthetic preference domain (`com.qukaizen.qa2.probe`, then `probe2` to `probe4` while testing candidate fix rules) in
+  `~/Library/Preferences`. All were deleted with `defaults delete` and the plist removed; `ls ~/Library/Preferences | grep qukaizen.qa2` is empty.
+  Test QA2-M5 does the same with a random domain on every suite run and cleans up in `finally`.
+* QA2-M7 and the probes started `/bin/sleep` outside the sandbox. Each was killed by the probe, or by the test's `finally`.
+* Removed about 1,100 **empty** `arail-dev-task-*` / `arail-dev-private-*` dirs from `$TMPDIR` created in the last two hours (leaked by
+  `make_job` tests, mine and possibly the builder's). Non-empty older dirs (from the round-1 code, holding `profile.sb`) were left alone.
+* All scratch workspaces, data dirs and synthetic repos (session scratchpad) were deleted. No stray process remained (`pgrep`), and no launchd job
+  was added (the two `qukaizen` launchd entries predate this pass).
+* No write to this worktree's `lab/data/dev`: `ledger.jsonl` and `bench.jsonl` md5 and the task count (79) were unchanged before and after the
+  live test. Every other run used `ARAIL_DEV_DATA_DIR` / `ARAIL_DATA_DIR` in scratch.
+* Nothing was run against `~/ProJects/qukaizen-arail` except its interpreter. No push. No paid API, no cloud model, no `claude`.
+
+## 8. Notes for the next QA pass
+
+* Round 1's pattern ("is something the sandbox can write an input to trusted code?") is closed for files. The open surface is now
+  **non-file reach**: mach services (`cfprefsd`), signals, and process lifetime outside the group. `(allow default)` grants each by
+  default, so a deny-by-default profile, or S3's OS user, is the structural answer. Each new probe should try one stock CLI per service.
+* The verdict tree now checks file **content**. Check file **type** next (symlink, gitlink). QA2-M8 is the symlink case. A gitlink (a nested repo
+  that model-run code can create, since only `{WORKTREE}/.git` is write-denied) checks out as an empty dir, so it is harmless today.
