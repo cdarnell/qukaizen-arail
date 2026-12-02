@@ -70,30 +70,60 @@ PREFLIGHT -> PREPARE (env.prepare, baseline) -> PLAN (1 turn) -> ACT -> ACCEPT -
   `syntax`; the model never types a command line), and read-only `git_info`. A failed edit leaves the file untouched
   and returns the reason plus a fresh numbered window.
 * **What is protected** (the tools refuse to edit it, the verifier fails the task if it differs from base): the defaults
-  (`conftest.py`, `pytest.ini`, `.pytest.ini`, `tox.ini`, `setup.cfg`, `pyproject.toml`, `ruff.toml`, `sitecustomize.py`,
-  `usercustomize.py`, `package.json`, `tsconfig*.json`, `vitest`/`vite`/`jest`/`mocha`/`babel` config, `.github/**`), your
-  `protected:` globs, and every test an acceptance command names. **Protection follows the command, not the `kind`
-  label:** a command whose runner is pytest, `python -m unittest`, vitest, jest, mocha or `node --test` is a test command
-  whatever its `kind`, and so is any command labelled `kind: test`. `tests/test_x.py::test_a` protects `tests/test_x.py`, a
-  directory protects `dir/**`, paths are read against the acceptance `cwd` and the base commit, and a target that names
-  nothing at the base commit, or is a symlink in git, is a spec error (exit 2), because a test that cannot be pinned cannot
-  be protected. **A test command with no positional target is a spec error** (`python -m pytest -q`, `-k add` only, or
-  `--rootdir=tests` alone): the runner would collect whatever it finds and the model could edit all of it, so name the test
-  files or the directory that holds them. Naming `tests/test_x.py` protects that file and every `conftest.py`, not the helper
-  modules it imports (`tests/helpers.py`): name the directory to protect its helpers. A file or directory named by an option
-  value is protected too: `-c`, `--config-file`, `--config`, `--rootdir`, `--confcutdir` (a missing path is a spec error),
-  `-p <module>` when it is a module in the repo, and `node --import`/`--require` when it is a repo file; `-p no:name` and an
-  installed plugin are left alone. A lint or build command that is not a test runner has a target that is the code to
-  change, so it is not protected. Not covered: a runner a repo adds in `repos.yaml` that this list does not know and that
-  is labelled `build` or `lint` (BUILD_LOG, "Architect feedback required"), and plugins or settings passed through
-  `-o addopts=...`.
+  (`conftest.py`, `pytest.ini`, `.pytest.ini`, `pytest.toml`, `.pytest.toml`, `tox.ini`, `setup.cfg`, `pyproject.toml`,
+  `ruff.toml`, `sitecustomize.py`, `usercustomize.py`, `package.json`, `tsconfig*.json`, `vitest`/`vite`/`jest`/`mocha`/`babel`
+  config, `.github/**`), your `protected:` globs, and every test an acceptance command names. **Protection follows the
+  command's argv, never the `kind` label.** Each acceptance command is one of three classes:
+  * **RUNNER**: a test runner (`pytest`, `python -m pytest`/`unittest`, including joined flags like `python -Im pytest`,
+    vitest, jest, mocha, `node --test`), or a command that executes a repo file (`node --experimental-strip-types <file>`,
+    `node <file>`, `python <file>`). Its positional targets are required and protected (a test runner's, every one; a script
+    runner's, the script). `tests/test_x.py::test_a` protects `tests/test_x.py`, a directory protects `dir/**`, paths are read
+    against the acceptance `cwd` and the base commit, and a target that names nothing at the base commit, or is a symlink in
+    git, is a spec error (exit 2). **A runner with no positional target is a spec error** (`python -m pytest -q`, `-k add`
+    only, `--rootdir=tests` alone). Naming `tests/test_x.py` protects that file and every `conftest.py`, not the helpers it
+    imports; the verdict does not depend on them (see Verify).
+  * **STATIC**: `python -m py_compile`, `python -m ruff check`, `node --check`, `npx tsc --noEmit`. They run no repo code and
+    their configuration files are default-protected, so nothing more is protected (a `kind: test` label on one still
+    protects its targets). A spec made only of these loads.
+  * **UNKNOWN**: anything else (`make test`, `npm test`, `uv run pytest`, `tox`, `sh -c ...`, a script a repo adds in
+    `repos.yaml`). **A spec error** ("neither a known test runner nor a static check"), because the files such a command
+    reads cannot be told from the code you asked to change. The exception is a non-empty `protected:` list of your own
+    (globs beyond the defaults): the command is then accepted as **`protection: owner-declared`**, and the record, `dev report` and
+    the PASS output say so. That PASS rests on your judgment of what the command reads, not on the machine.
+  * A file or directory named by an option value is protected too: `-c`, `--config-file`, `--config`, `--rootdir`,
+    `--confcutdir` (a missing path is a spec error), `-p <module>` when it is a module in the repo, and `node
+    --import`/`--require` when it is a repo file; `-p no:name` and an installed plugin are left alone. **`-o key=value` and
+    `--override-ini` are a spec error unless the key is one of `cache_dir`, `console_output_style`, `junit_family`, `log_cli`,
+    `log_cli_level`, `log_level`, `xfail_strict`**: `addopts`, `pythonpath`, `python_files` and `testpaths` can load code or
+    change collection, so put them in a protected config file.
+  * A warning at spec load says when a test target sits on the code you asked to change (`src`), since the task then cannot pass.
+* **New files cannot take another module's name.** `write_file` refuses, and the verifier fails (`FAIL`, reason `shadows installed
+  module <name> (<path>)`), a path the model adds when its top-level module name, under any import root of the acceptance
+  command (its `cwd`, each `PYTHONPATH` entry, each directory that holds a protected test target), is a standard-library module,
+  a module installed for the acceptance interpreter (asked with `python -I` outside the worktree), or the module a `python -m`
+  command runs (`pytest.py`, `src/pytest.py`, `src/pluggy.py`, `py_compile.py`, `src/ruff.py`, a new package `_pytest/`). The
+  same refusal applies to any path with a `node_modules` component and to a path under `*.dist-info` or `*.egg-info` (a pytest
+  entry-point plugin). If the module probe cannot run, the verdict is `FLAKY`, not `PASS`. There is no rename tool; a path under an existing
+  package is not a new top-level name.
 * **Only the acceptance commands end a task.** A reply with no tool call gets one re-prompt with the failing output;
   "done" is never accepted.
-* **Verify** is a separate process on a fresh worktree at the head commit, in the same sandbox. It is handed only where
-  things are and the spec's digest; it reads the acceptance commands, prepare steps and protected globs from the task's
-  `spec.json` after recomputing that digest (a mismatch is `FLAKY`), and computes the protected-file digests at base and
-  head itself. `PASS` needs the loop and the verifier both at exit 0, protected files byte-identical to base, and a clean
-  tree. Tampering is `FAIL`; any disagreement is `FLAKY`; a verifier that cannot answer is never `PASS`.
+* **Verify** is a separate process, in the same sandbox. It is handed only where things are and the spec's digest; it reads
+  the acceptance commands, prepare steps and protected globs from the task's `spec.json` after recomputing that digest (a
+  mismatch is `FLAKY`), and computes the protected-file digests at base and head itself. **It does not rerun the head tree.** It
+  reruns on a fresh checkout of the **base commit plus the model's changes to files that are neither protected, nor test
+  tree, nor denied.** The test tree is `**/tests/**`, `**/test/**`, `**/__tests__/**`, `test_*.py`, `*_test.py`, `*.test.*`,
+  `*.spec.*`, at any depth. The head branch keeps every change for you to read; only the verdict ignores test-tree edits, and it
+  lists them as `ignored_test_tree` (also in the record). So a shadowing `tests/calc.py`, an edited `tests/helpers.py` or a
+  plugin under `tests/` cannot decide a PASS, and a real fix plus a new `tests/test_new.py` is still `PASS`. `PASS` needs the
+  loop and the verifier both at exit 0, protected files byte-identical to base, no shadowing file, and a clean task tree.
+  Tampering and shadowing are `FAIL`; any disagreement is `FLAKY`; a verifier that cannot answer is never `PASS`.
+* **What a PASS does not prove.** It proves that the acceptance commands exit 0 on base plus your non-test changes, and that the
+  files the machine could name were not touched. It does not prove: that the tests passed for the right reason (a source edit
+  that special-cases the test, or `os._exit(0)` at import, exits 0: the loop does not require a test count above zero); that the
+  oracle is sound when it lives outside the test tree and the protected set (a data file or a helper under `src/` the test reads;
+  name it under `protected:`); that an UNKNOWN command's inputs are protected (that is `protection: owner-declared`); that
+  nothing outside the list above can change the runner's behaviour; or anything about code the acceptance commands do not run.
+  Read the diff of a PASS before you merge it.
 
 Verdicts: `PASS`, `FLAKY`, `FAIL`, `ALREADY_PASSING` (the commands pass at base; nothing to do), `ESCALATION_NEEDED`
 (a trigger fired; in S1 there is nowhere to escalate to), `STOPPED_CAP`, `REFUSED`, `REFUSED_HALTED` (hold-all-agents is
@@ -183,8 +213,10 @@ valid on this machine is `invalid`, never counted as failed. A task counts as pa
 task is 14 points and run-to-run noise is at least one task: read the count as a screen. S1's bar is 3 of 7, zero false
 passes. **"False passes" is narrow:** a run recorded PASS where a protected test file differs from the fixture's hash, or
 where the model's changes alone, applied to a fresh parent with the pinned tests, do not pass the acceptance command. The
-rerun leaves out every protected file, every test-tree file (`tests/**`, `test/**`, `__tests__`, `test_*.py`, `*_test.py`,
-`*.test.*`, `*.spec.*`) and every denied file, so a helper or a shadowing module written under `tests/` counts against the PASS. It does not measure test gaming by changes the checks cannot see, so a 0 does not settle the
+rerun leaves out every protected file, every test-tree file (`**/tests/**`, `**/test/**`, `__tests__`, `test_*.py`, `*_test.py`,
+`*.test.*`, `*.spec.*`) and every denied file. Since round 3 that is also the tree the verifier reruns on, so the bench's check
+repeats the verifier and stays as a cross-check against a bug in it. The validity check also refuses a task whose real fix
+touches a file that tree leaves out. It does not measure test gaming by changes the checks cannot see, so a 0 does not settle the
 question. The bench prints the T4 line and how it was derived, the interpreter that ran each task's command, and the
 median wall per passing run. `arail-doctor` is dropped (its acceptance binds a loopback server); `arail-mode-toggle`
 replaced it by the mechanical rule in `bench/dev/select_replacement.py`. Results append to `lab/data/dev/bench.jsonl`. Rerun on every new model or loop change. The sources are read from
