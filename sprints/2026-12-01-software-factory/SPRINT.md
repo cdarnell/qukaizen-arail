@@ -33,7 +33,8 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | review (round 3, narrow) | architect (review) | REVIEW.md | BLOCK, back to build | 2026-12-02 | 2026-12-02 | BLOCK (`7f1f801d`): B2′ closed; three new false-PASS routes: R3-B1 a new file shadows the runner or its imports, R3-B2 test-folder files decide the verifier's verdict, R3-B3 unrecognised runners get no protection; ruling: classify by argv and fail closed |
 | build (fix round 3) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | R3-B1 to B3 and N7 to N11 fixed, two further routes closed; 547 passed, 2 skipped, 3 strict xfail (three open routes: source special-cases the test, oracle in an unprotected data file, oracle in a `src/` helper); bench validity 7 of 7 |
 | review (round 4, narrow) | architect (review) | REVIEW.md | BLOCK, back to build | 2026-12-02 | 2026-12-02 | BLOCK (`5af5dc87`): R3-B1 to B3 closed; R4-B1 a run where every test is skipped or xfailed counts as PASS; ruling: passed-test count floor against a baseline; R4-S1 to S4 should-fix; enumeration stops at the test harness, the rest is documented and filed before S3 |
-| build (fix round 4) | builder | BUILD_LOG.md | in progress | 2026-12-02 | — | — |
+| build (fix round 4) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | R4-B1 count floor and R4-S1 to S4 built; 610 passed, 1 skipped, 4 strict xfail; bench validity 7 of 7; bench run 4 on the stand-in 1 of 7 (runs 1 to 3 were 2 of 7), count floor checked and held on all 3 passing runs |
+| review (round 5, narrow) | architect (review) | REVIEW.md | in progress | 2026-12-02 | — | — |
 | test | qa | TEST_REPORT.md | pending | — | — | — |
 | ship | — | PR | pending (owner's call) | — | — | — |
 
