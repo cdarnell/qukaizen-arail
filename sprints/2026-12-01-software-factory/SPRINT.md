@@ -42,7 +42,7 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | build (fix round 6, QA round 2) | builder | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | QA2-M5 to M8 and L7, L9 to L11 fixed (preference writes and outside signals denied in the profile, token sweep for detached children, symlinks and gitlinks in the verdict tree are a FAIL); residuals filed: SF24 a detached process with an emptied environment survives the sweep, SF25 env allowlist, SF26 trading a skip; 857 passed, 1 skipped, 8 xfailed; bench validity 7 of 7; real SIGINT and `lsopen` denial not rerun |
 | test (round 3, narrow) | qa | TEST_REPORT.md | done | 2026-12-02 | 2026-12-02 | WEAK_PASS (`63b4a398`): QA2-M5 to M8 and the lows closed, real SIGINT rerun clean, builder's tests not weakened; no new High or Medium; three Low: QA3-L2 a payload left in a git-ignored path (`tests/__pycache__`) survives a clean diff and runs unsandboxed when the owner runs pytest in the task worktree, QA3-L1 a fast-forking detached child escapes the sweep, QA3-L3 the sweep matches the token in argv; 878 passed, 1 skipped, 11 xfailed; validity 7 of 7 (one task depends on `ARAIL_DATA_DIR` being unset) |
 | build (fix round 7, QA round 3 lows) | builder, then orchestrator | BUILD_LOG.md | done | 2026-12-02 | 2026-12-02 | QA3-L2 fixed (files outside the committed tree that the harness did not link are removed before the verifier and before the record, and count as dirty); QA3-L3 fixed (token matched in the environment only); QA3-L1 left as a documented residual (SF24): the builder's orphan kill rule was removed by the orchestrator because it killed on circumstance and could hit an unrelated process; orchestrator's own run after that change: 886 passed, 1 skipped, 9 xfailed; bench validity 7 of 7. Not re-tested by QA |
-| ship | — | PR | pending (owner's call) | — | — | — |
+| ship | — | PR | held by the owner | — | — | held 2026-12-03 until the bench has run on the owner's code model; branch stays local, no push, no PR |
 
 ## Decisions log
 
@@ -54,11 +54,15 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | 2026-12-02 | Owner: "Approve, start S1". ARCHITECTURE.md approved; S1 build starts | Plan gate passed. The owner did not answer the 17 decisions one by one, so the orchestrator reads the approval as accepting each recommendation as written (orchestrator's interpretation; any of them can be reversed). Decision 17 (name the first non-bench task) is still open and does not block the build. S2 and S3 each need their own go. Frontier stays at zero |
 | 2026-12-02 | QA3-L2 fixed before the ship question although QA rated it Low and the test gate had passed | It runs model-written code outside the sandbox through the owner's own next step (running tests in the task worktree) |
 | 2026-12-02 | Orphan kill rule removed from the process sweep; QA3-L1 stays a documented residual | The harm it prevents is bounded (a late write is found by `dev verify` and `dev continue`); the harm it risks is a SIGKILL to a process that is not the task's |
+| 2026-12-03 | Owner: "Hold for the bench". No push and no PR for S1 until the bench has run on his code model | The S1 win (3 of 7) is unmeasured: the stand-in scored 2, 2, 2 and 1 of 7, and no bench has run since the QA fix rounds changed what counts as a PASS |
 
 ## Waiting on the owner
 
-Decision 17: name the first non-benchmark task, so the 14-day real-use clock has a
-target. S2 and S3 each need their own go.
+1. The first-tier code model. Once it is installed: put it in the slot file, run `dev probe`, then
+   `dev bench --runs 3`. The S1 win is 3 of 7 tasks, each at 2 of 3 runs, with 0 false passes.
+2. The ship call, after that bench.
+3. Decision 17: name the first non-benchmark task, so the 14-day real-use clock has a
+   target. S2 and S3 each need their own go.
 
 ## Skipped phases
 
