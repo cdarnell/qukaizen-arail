@@ -45,7 +45,7 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | bench (run 5, stand-in, after the QA fixes) | orchestrator | evidence/s1-build/post-qa-bench-run5.txt | done | 2026-12-03 | 2026-12-03 | 2 of 7 on `gemma-4-26b-a4b` (bar 3): `pa-config` and `arail-nav` passed 3 of 3 runs, the other five 0 of 3; 7 valid; 0 false passes; count floor held on all 6 passing runs; 13 of 15 failed runs stopped on T2; probe 20 of 20 tool calls, context 23,946. Not the S1 result: no code model is installed, so the slot file is unchanged |
 | bench (run 6, `qwen3.6:35b-a3b-coding`) | orchestrator | evidence/s1-build/qwen36-probe.txt, qwen36-bench.txt | done | 2026-12-07 | 2026-12-07 | **5 of 7 (bar 3): clears the S1 win bar.** `pa-config` 3 of 3, `3de-queuellm` 3 of 3, `arail-mode-toggle` 2, `arail-nav` 2, `site-board` 2, `ddac-manifest` 1, `buddy-cli` 0; 7 valid; 21 of 21 runs; 0 false passes; count floor held on 11 passing runs and not checked on 2 (`site-board`: its command prints no test count, so those passes rest on the exit code and the verifier rerun); probe 20 of 20, context 23,936; 27 GB loaded, all on GPU. One bench, noise at least one task |
 | probe (`flint-1.1:40b-a2b-q4_K_M`) | orchestrator | evidence/s1-build/flint11-probe.txt, flint11-bench.txt | NOT_RUN | 2026-12-07 | 2026-12-07 | Probe marked the slot unusable, so the bench refused to run (exit 5). Native mode: 21 valid calls over 20 distinct files, sum correct; it failed only because the probe demands exactly 20 calls and the model read one file twice. Flint is unmeasured, not failed. Open question for the owner: whether one valid repeat read should fail the probe |
-| ship | — | PR | held by the owner | — | — | held 2026-12-03 until the bench has run on the owner's code model; branch stays local, no push, no PR |
+| ship | orchestrator | PR | PR opened | 2026-12-08 | 2026-12-08 | Owner: "Ship with Qwen3.6". Branch pushed and a PR opened against `main`; the merge is the owner's. S1 win measured on `qwen3.6:35b-a3b-coding`: 5 of 7 (bar 3), 0 false passes, one bench |
 
 ## Decisions log
 
@@ -60,14 +60,14 @@ Think and plan stopped at `ARCHITECTURE.md` for the owner's approval, given on
 | 2026-12-03 | Owner: "Hold for the bench". No push and no PR for S1 until the bench has run on his code model | The S1 win (3 of 7) is unmeasured: the stand-in scored 2, 2, 2 and 1 of 7, and no bench has run since the QA fix rounds changed what counts as a PASS |
 | 2026-12-03 | Owner: "do all". Probe and `dev bench --runs 3` run on the stand-in, because no code model is installed in Ollama; no model was pulled | Gives the first measurement since the QA fix rounds: the stricter PASS rules did not cost the stand-in a task (2 of 7, same two tasks, stable across 3 runs). The ship hold stands: it is tied to the owner's code model |
 | 2026-12-07 | Owner: "Yes, pull both" (`qwen3.6:35b-a3b-coding`, `flint-1.1`), after a survey he asked for. `local-code` slot set to Qwen3.6; the stand-in stays in `local-small` | Qwen3.6 is the first model to clear the bar on this loop. The ship call is the owner's; the hold named "his code model", and he has not yet said this is it |
+| 2026-12-08 | Owner: "Ship with Qwen3.6". The hold is lifted; push and PR for S1. Flint 1.1 stays unmeasured and the probe's exact-20 rule stays as reviewed | The S1 win bar is cleared on the owner's chosen code model. The agent opens the PR and never merges |
 
 ## Waiting on the owner
 
-1. The first-tier code model. Once it is installed: put it in the slot file, run `dev probe`, then
-   `dev bench --runs 3`. The S1 win is 3 of 7 tasks, each at 2 of 3 runs, with 0 false passes.
-2. The ship call, after that bench.
-3. Decision 17: name the first non-benchmark task, so the 14-day real-use clock has a
+1. The merge of the S1 PR.
+2. Decision 17: name the first non-benchmark task, so the 14-day real-use clock has a
    target. S2 and S3 each need their own go.
+3. Optional: whether one valid repeat read should fail `dev probe` (it kept Flint 1.1 out of the bench).
 
 ## Skipped phases
 
