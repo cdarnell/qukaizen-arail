@@ -1,0 +1,18 @@
+/mlx_lm/server.py", line 825, in _generate
+    prompt_responses, gen_responses = batch_generator.next()
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/netsushi/.local/share/uv/tools/mlx-lm/lib/python3.11/site-packages/mlx_lm/generate.py", line 1847, in next
+    return self._next()
+           ^^^^^^^^^^^^
+  File "/Users/netsushi/.local/share/uv/tools/mlx-lm/lib/python3.11/site-packages/mlx_lm/generate.py", line 1833, in _next
+    self._prompt_batch.prompt(prompts)
+  File "/Users/netsushi/.local/share/uv/tools/mlx-lm/lib/python3.11/site-packages/mlx_lm/generate.py", line 1161, in prompt
+    mx.eval([c.state for c in self.prompt_cache])
+RuntimeError: There is no Stream(gpu, 0) in current thread.
+Exception ignored in: <function BatchGenerator.__del__ at 0x11768e020>
+Traceback (most recent call last):
+  File "/Users/netsushi/.local/share/uv/tools/mlx-lm/lib/python3.11/site-packages/mlx_lm/generate.py", line 1554, in __del__
+    self.close()
+  File "/Users/netsushi/.local/share/uv/tools/mlx-lm/lib/python3.11/site-packages/mlx_lm/generate.py", line 1549, in close
+    mx.synchronize(generation_stream)
+RuntimeError: There is no Stream(gpu, 0) in current thread.

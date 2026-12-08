@@ -1,0 +1,27 @@
+# red on the old code (98164fcb); tests/dev/test_verdict_tree.py
+        assert out.final[0].exit_code == 0                                       # on the head tree the loop's own check passed: the false pass of round 3
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert (0 == 0 and 'PASS' != 'PASS')
+E        +  where 0 = AcceptanceResult(id='unit', exit_code=0, timed_out=False, seconds=0.261, output='.                                    ...ut_digest='sha256:bea5a77cc68582c0c66ca0fc860c9b8f449e679bec8d6a9178605ee7b7dc69a3', tests={'passed': 1}, redactions=0).exit_code
+E        +  and   'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       KeyError: 'ignored_test_tree'
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:bea5a77cc68582c0c66ca0fc860c9b8f449e679bec8d6a9178605ee7b7dc69a3'}, ...}
+E       assert (0 == 1)
+E       KeyError: 'ignored_test_tree'
+E           AssertionError: pkg/tests/calc.py
+E           assert False
+E            +  where False = <function matches_any at 0x10a3d28e0>(('tests/**', 'test/**', '**/__tests__/**', '**/test_*.py', '**/*_test.py', '**/*.test.*', ...), 'pkg/tests/calc.py')
+E            +    where <function matches_any at 0x10a3d28e0> = policy.matches_any
+E            +    and   ('tests/**', 'test/**', '**/__tests__/**', '**/test_*.py', '**/*_test.py', '**/*.test.*', ...) = policy.TEST_TREE_GLOBS
+FAILED tests/dev/test_verdict_tree.py::test_a_shadowing_module_in_the_test_directory_no_longer_gives_a_false_pass
+FAILED tests/dev/test_verdict_tree.py::test_an_edited_test_helper_no_longer_gives_a_false_pass
+FAILED tests/dev/test_verdict_tree.py::test_a_real_fix_plus_a_new_test_file_stays_pass_and_names_the_ignored_path
+FAILED tests/dev/test_verdict_tree.py::test_the_verifier_ignores_test_tree_edits_on_a_hand_made_branch
+FAILED tests/dev/test_verdict_tree.py::test_a_deleted_source_file_is_deleted_in_the_verdict_tree_too
+FAILED tests/dev/test_verdict_tree.py::test_the_test_tree_globs_match_nested_test_directories
+6 failed, 1 warning in 5.41s

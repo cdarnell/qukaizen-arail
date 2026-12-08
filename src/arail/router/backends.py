@@ -106,6 +106,82 @@ class ModelResponse:
 StreamResult = str | ModelResponse
 
 
+# ---------------------------------------------------------------------------
+# Messages-plus-tools path (software-factory S1; ARCHITECTURE.md section 2)
+# ---------------------------------------------------------------------------
+@dataclass
+class ChatTurn:
+    """One model turn from ``chat()``.
+
+    ``tool_calls`` is ``[{id, name, arguments}]`` with ``arguments`` a dict
+    (a call whose arguments were not valid JSON carries
+    ``{"__malformed__": <raw text>}`` so the caller can tell the model).
+    ``usage`` is ``{input, output, input_source}``; ``input_source`` is
+    ``"reported"`` when the server counted the prompt and ``"estimated"``
+    (characters / 4) when it did not. ``model_digest`` identifies the weights
+    (Ollama: the tag's digest; OpenAI-compatible servers: a ``derived:`` hash
+    of what ``/models`` reports) and is None when the server will not say.
+    """
+    text: str
+    tool_calls: list
+    finish_reason: str
+    usage: dict
+    latency_ms: float
+    model: str
+    model_digest: Optional[str] = None
+    backend: str = ""
+
+
+def _estimate_input_tokens(messages: list) -> int:
+    return max(len(json.dumps(messages, default=str)) // 4, 1)
+
+
+def _ollama_chat_messages(messages: list) -> list:
+    """Neutral loop messages -> Ollama native ``/api/chat`` messages."""
+    out: list = []
+    for m in messages:
+        role = m.get("role")
+        if role == "assistant" and m.get("tool_calls"):
+            out.append({"role": "assistant", "content": m.get("content") or "",
+                        "tool_calls": [{"function": {"name": c["name"], "arguments": c.get("arguments") or {}}}
+                                       for c in m["tool_calls"]]})
+        elif role == "tool":
+            out.append({"role": "tool", "tool_name": m.get("name") or "", "content": m.get("content") or ""})
+        else:
+            out.append({"role": role, "content": m.get("content") or ""})
+    return out
+
+
+def _openai_chat_messages(messages: list) -> list:
+    """Neutral loop messages -> OpenAI ``/chat/completions`` messages."""
+    out: list = []
+    for m in messages:
+        role = m.get("role")
+        if role == "assistant" and m.get("tool_calls"):
+            out.append({"role": "assistant", "content": m.get("content") or "",
+                        "tool_calls": [{"id": c["id"], "type": "function",
+                                        "function": {"name": c["name"],
+                                                     "arguments": json.dumps(c.get("arguments") or {})}}
+                                       for c in m["tool_calls"]]})
+        elif role == "tool":
+            out.append({"role": "tool", "tool_call_id": m.get("tool_call_id") or "", "content": m.get("content") or ""})
+        else:
+            out.append({"role": role, "content": m.get("content") or ""})
+    return out
+
+
+def _parse_call_arguments(raw: Any) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    if raw in (None, ""):
+        return {}
+    try:
+        val = json.loads(raw)
+        return val if isinstance(val, dict) else {"__malformed__": str(raw)}
+    except Exception:  # noqa: BLE001
+        return {"__malformed__": str(raw)}
+
+
 def _coerce_stream_text(item: Any, current_text: str) -> tuple[str, str]:
     """Normalize backend-specific stream items into ``(full, delta)``."""
     raw: Any
@@ -168,6 +244,16 @@ class BaseBackend(ABC):
         """
         yield self.complete(prompt, max_tokens, temperature, top_p=top_p,
                             system=system, messages=messages)
+
+    def chat(self, messages: list, tools: Optional[list] = None, *,
+             max_tokens: int = 2048, temperature: float = 0.0,
+             think: Optional[bool] = None, deadline_s: float = 120.0,
+             tool_mode: str = "native") -> "ChatTurn":
+        """Multi-turn chat with optional tool calling. Only the backends that
+        implement a real messages-plus-tools request override this
+        (``OllamaNativeBackend``, ``OpenAICompatBackend``); every other
+        backend raises, so a caller never gets a flattened prompt by accident."""
+        raise NotImplementedError(f"{type(self).__name__} has no chat() path")
 
     @abstractmethod
     def health_check(self) -> bool:
@@ -941,6 +1027,66 @@ class OpenAICompatBackend(BaseBackend):
             latency_ms=(time.time() - start) * 1000,
             cost_usd=0.0,
         )
+
+    def _models_digest(self) -> Optional[str]:
+        """A ``derived:`` digest of what ``/models`` reports for this model.
+        OpenAI-compatible servers expose no weights hash, so this is a hash of
+        the listing entry (id plus any ``meta``), cached per backend."""
+        if getattr(self, "_derived_digest", None) is not None:
+            return self._derived_digest
+        try:
+            import hashlib
+            r = self._session.get(f"{self.base_url}/models", timeout=5)
+            entries = (r.json() or {}).get("data") or []
+            hit = next((e for e in entries if e.get("id") == self.model_name), entries[0] if entries else None)
+            if hit is None:
+                return None
+            blob = json.dumps(hit, sort_keys=True, default=str).encode()
+            self._derived_digest = "derived:" + hashlib.sha256(blob).hexdigest()[:16]
+            return self._derived_digest
+        except Exception:  # noqa: BLE001
+            return None
+
+    def chat(self, messages: list, tools: Optional[list] = None, *,
+             max_tokens: int = 2048, temperature: float = 0.0,
+             think: Optional[bool] = None, deadline_s: float = 120.0,
+             tool_mode: str = "native") -> ChatTurn:
+        """Messages plus tools over ``/chat/completions`` (llama-server
+        ``--jinja`` is the tested server). ``think`` has no OpenAI-compatible
+        equivalent and is ignored. ``tools`` are sent only in native mode."""
+        start = time.time()
+        payload: dict = {"model": self.model_name,
+                         "messages": _openai_chat_messages(messages),
+                         "temperature": temperature,
+                         "max_tokens": int(max_tokens),
+                         "stream": False}
+        if tools and tool_mode == "native":
+            payload["tools"] = tools
+        resp = self._session.post(
+            f"{self.base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {self.api_key}",
+                     "Content-Type": "application/json"},
+            json=payload, timeout=deadline_s)
+        resp.raise_for_status()
+        data = resp.json()
+        choice = (data.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        calls = [{"id": c.get("id") or f"call_{i}",
+                  "name": (c.get("function") or {}).get("name") or "",
+                  "arguments": _parse_call_arguments((c.get("function") or {}).get("arguments"))}
+                 for i, c in enumerate(msg.get("tool_calls") or [])]
+        u = data.get("usage") or {}
+        reported = u.get("prompt_tokens")
+        text = msg.get("content") or ""
+        return ChatTurn(
+            text=text, tool_calls=calls,
+            finish_reason="tool_calls" if calls else (choice.get("finish_reason") or "stop"),
+            usage={"input": int(reported) if reported else _estimate_input_tokens(messages),
+                   "output": int(u.get("completion_tokens") or 0) or len(text.split()),
+                   "input_source": "reported" if reported else "estimated"},
+            latency_ms=(time.time() - start) * 1000,
+            model=data.get("model", self.model_name),
+            model_digest=self._models_digest(), backend="openai_compat")
 
     def health_check(self) -> bool:
         try:
@@ -2239,6 +2385,75 @@ class OllamaNativeBackend(OpenAICompatBackend):
             cost_usd=0.0,
             prefill_ms=(prefill_ns / 1_000_000.0) if prefill_ns is not None else None,
         )
+
+    def _models_digest(self) -> Optional[str]:
+        """Ollama's own digest for this tag, from ``/api/tags`` (cached)."""
+        if getattr(self, "_tag_digest", None) is not None:
+            return self._tag_digest
+        try:
+            r = self._session.get(f"{self._ollama_root()}/api/tags", timeout=5)
+            want = {self.model_name, f"{self.model_name}:latest"}
+            for m in (r.json() or {}).get("models") or []:
+                if m.get("name") in want or m.get("model") in want:
+                    self._tag_digest = m.get("digest")
+                    return self._tag_digest
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    def chat(self, messages: list, tools: Optional[list] = None, *,
+             max_tokens: int = 2048, temperature: float = 0.0,
+             think: Optional[bool] = None, deadline_s: float = 120.0,
+             tool_mode: str = "native") -> ChatTurn:
+        """Messages plus tools over native ``/api/chat``.
+
+        Unlike ``complete()``, this sends ``temperature`` (and the whole
+        message list and the tools), and takes the deadline as a parameter.
+        Input tokens are the server's ``prompt_eval_count``; when Ollama omits
+        it (a full prompt-cache hit can) the count is estimated and says so.
+        ``num_predict`` does not bound hidden thinking, so callers pass
+        ``think=False`` unless they want it. ``tools`` are sent only in native
+        mode (in text mode the loop renders them into the system prompt)."""
+        start = time.time()
+        num_ctx = getattr(self, "_num_ctx", None)
+        body: dict = {"model": self.model_name,
+                      "messages": _ollama_chat_messages(messages),
+                      "stream": False}
+        if tools and tool_mode == "native":
+            body["tools"] = tools
+        options: dict = {"temperature": temperature, "num_predict": int(max_tokens)}
+        if num_ctx is not None:
+            options["num_ctx"] = int(num_ctx)
+        body["options"] = options
+        if think is not None:
+            body["think"] = think
+        keep_alive = self._keep_alive()
+        if keep_alive is not None:
+            body["keep_alive"] = _normalize_keep_alive(keep_alive)
+        resp = self._session.post(
+            f"{self._ollama_root()}/api/chat",
+            headers={"Authorization": f"Bearer {self.api_key}",
+                     "Content-Type": "application/json"},
+            json=body, timeout=deadline_s)
+        _raise_for_status_with_detail(resp)
+        data = resp.json()
+        msg = data.get("message") or {}
+        calls = []
+        for i, c in enumerate(msg.get("tool_calls") or []):
+            fn = c.get("function") or {}
+            calls.append({"id": c.get("id") or f"call_{i}", "name": fn.get("name") or "",
+                          "arguments": _parse_call_arguments(fn.get("arguments"))})
+        reported = data.get("prompt_eval_count")
+        text = msg.get("content") or ""
+        return ChatTurn(
+            text=text, tool_calls=calls,
+            finish_reason="tool_calls" if calls else (data.get("done_reason") or "stop"),
+            usage={"input": int(reported) if reported else _estimate_input_tokens(messages),
+                   "output": int(data.get("eval_count") or 0) or len(text.split()),
+                   "input_source": "reported" if reported else "estimated"},
+            latency_ms=(time.time() - start) * 1000,
+            model=data.get("model", self.model_name),
+            model_digest=self._models_digest(), backend="ollama_native")
 
     def stream_complete(self, prompt: str, max_tokens: int = 512,
                         temperature: float = 0.7,

@@ -1,0 +1,154 @@
+{
+ "schema": "arail.dev-digest-golden/v1",
+ "generated_by": "3DEval digestOfJson(value, {integersOnly: true}) from src/util/digest.ts, run under node --experimental-strip-types on a copy of the file read with git show; nothing in this repo imports or reads 3DEval at runtime",
+ "source": {
+  "repo": "qukaizen-3d-eval",
+  "remote_name": "origin",
+  "commit": "36ae49249e0b2b2c0f44db4b19ed6210d110ea67",
+  "file": "src/util/digest.ts",
+  "file_sha256": "9b6d35f3c683fe41ea3909131e9ec440abf9a8d2cb3406ed1b30d3155298da36"
+ },
+ "cases": [
+  {
+   "name": "task-record-shape",
+   "pinned": {
+    "harness": {
+     "name": "arail-dev",
+     "version": "s1",
+     "git_sha": "0123456789abcdef0123456789abcdef01234567",
+     "git_dirty": false
+    },
+    "spec_digest": "sha256:aa",
+    "repo": {
+     "remote": "git@example.com:x/y.git",
+     "base_commit": "b",
+     "head_commit": null,
+     "branch": "qukaizen/arail-fix",
+     "diff_digest": "sha256:bb",
+     "files": [
+      {
+       "path": "src/a.py",
+       "before": "1234",
+       "after": null
+      }
+     ],
+     "protected": {
+      "globs": [
+       "tests/**",
+       "**/conftest.py"
+      ],
+      "digest_base": "sha256:cc",
+      "digest_head": "sha256:cc"
+     }
+    },
+    "slots_used": [
+     {
+      "tier": "local-small",
+      "backend": "ollama_native",
+      "model": "gemma-4-26b-a4b",
+      "model_digest": "23686e1f",
+      "tool_mode": "native",
+      "probe_digest": "sha256:dd"
+     }
+    ],
+    "limits": {
+     "iterations": 6,
+     "turns": 40,
+     "wall_s": 1800
+    },
+    "acceptance": [
+     {
+      "id": "unit",
+      "argv": [
+       "python",
+       "-m",
+       "pytest"
+      ],
+      "baseline_exit": 1,
+      "loop_exit": 0,
+      "verifier_exit": 0,
+      "tests": {
+       "baseline": {
+        "failed": 3
+       },
+       "loop": {
+        "passed": 12
+       },
+       "verifier": {}
+      }
+     }
+    ],
+    "iterations": [
+     {
+      "n": 1,
+      "turns": 14,
+      "tokens_in": 48169,
+      "tokens_out": 374,
+      "escalation": null
+     }
+    ],
+    "budget": {
+     "frontier_tokens": 0,
+     "cost_usd": "0.000000",
+     "cost_basis": "local"
+    },
+    "verdict": "PASS",
+    "train_eligible": false
+   },
+   "expect": "digest",
+   "digest": "sha256:c32b58e7a4d1a9cd3f4f9aef3c6d0bf05698e81adc46f28b0c6c09029db04e14"
+  },
+  {
+   "name": "key-order-and-empties",
+   "pinned": {
+    "9": 0,
+    "10": -7,
+    "b": 1,
+    "a": {
+     "z": [],
+     "y": {}
+    },
+    "A": true,
+    "": null
+   },
+   "expect": "digest",
+   "digest": "sha256:6eaab618372c80b92f2ac23c5291fed49eb60309362911d6138c7dc63f5a53e8"
+  },
+  {
+   "name": "unicode-escapes-and-controls",
+   "pinned": {
+    "s": "quote\" back\\ nl\n tab\t cr\r bs\b ff\f del\u007f e-acute \u00e9 snowman \u2603 emoji \ud83d\ude00 nul-adjacent \u0001",
+    "k\u00e9y": "v",
+    "\ud83d\ude00": 1
+   },
+   "expect": "digest",
+   "digest": "sha256:b33eca719166f9ec98a102ffd69be413e2a5b800749b48b4d5e6028095f15e1a"
+  },
+  {
+   "name": "large-safe-integers",
+   "pinned": {
+    "max_safe": 9007199254740991,
+    "min_safe": -9007199254740991,
+    "zero": 0
+   },
+   "expect": "digest",
+   "digest": "sha256:816efa0090675bc014a590284eab101dec87a9f893fbc7791177fd21a8864fa9"
+  },
+  {
+   "name": "float-is-refused",
+   "pinned": {
+    "x": 1.5
+   },
+   "expect": "refused",
+   "error": "canonicalJson: non-integer number 1.5 at $.x (carry decimals as strings in the pinned block)"
+  },
+  {
+   "name": "integer-at-2-pow-53-is-refused",
+   "pinned": {
+    "x": 9007199254740992
+   },
+   "expect": "refused",
+   "error": "canonicalJson: non-integer number 9007199254740992 at $.x (carry decimals as strings in the pinned block)"
+  }
+ ]
+}

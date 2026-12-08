@@ -7,8 +7,8 @@ import time
 from typing import Any, Dict, Iterator, Optional
 
 from arail import agent_context, agent_trace
-from arail.router.backends import (BACKEND_MAP, BaseBackend, ModelResponse,
-                                   StreamResult)
+from arail.router.backends import (BACKEND_MAP, BaseBackend, ChatTurn,
+                                   ModelResponse, StreamResult)
 from arail.costs import cost_tracker, current_recap_depth
 
 # Backends whose inference calls leave this machine. Constructing one of
@@ -354,6 +354,67 @@ class ModelRouter:
             cost=self._cost_fields(cost_rec, tokens_in, response.tokens_used),
         )
         return response
+
+    def chat(self, messages: list, tools: Optional[list] = None, *,
+             max_tokens: int = 2048, temperature: float = 0.0,
+             think: Optional[bool] = None, deadline_s: float = 120.0,
+             tool_mode: str = "native") -> ChatTurn:
+        """Multi-turn chat with tools, through the same chokepoint as
+        ``complete()``: hold gate, entered/exited accounting, cost tracking and
+        exactly one trace record per call (software-factory S1, ARCHITECTURE.md
+        section 2).
+
+        ``complete()`` and its callers are untouched (BACKLOG D7 stays open for
+        chat and Buddy). This path forwards ``messages``, ``tools`` and
+        ``temperature``, takes ``deadline_s`` as a parameter, and reports the
+        server's own input-token count (``usage.input_source`` says whether it
+        was reported or estimated). It also runs the airgap check itself,
+        because ``from_backend`` routers skip the one in ``__init__``."""
+        _check_cloud_allowed(self.backend_name)
+        ctx = agent_context.current()
+        slot = self._slot_info()
+        try:
+            agent_context.halt_gate(ctx)
+        except agent_context.AgentHeldError:
+            self._record(ctx, slot=slot, streamed=False, outcome="refused_halted",
+                         ttft_ms=None, ttft_status="non_streaming")
+            raise
+        agent_context.note_agent_call_entered(ctx)
+        try:
+            turn = self._backend.chat(
+                messages, tools, max_tokens=max_tokens, temperature=temperature,
+                think=think, deadline_s=deadline_s, tool_mode=tool_mode)
+        except Exception as exc:
+            self._record(ctx, slot=slot, streamed=False, outcome="error",
+                         error_class=type(exc).__name__,
+                         attrs={"tool_mode": tool_mode, "path": "chat"})
+            raise
+        finally:
+            agent_context.note_agent_call_exited(ctx)
+
+        tokens_in = int(turn.usage.get("input") or 0)
+        tokens_out = int(turn.usage.get("output") or 0)
+        cost_rec = cost_tracker.track(
+            backend=turn.backend or self.backend_name, model=turn.model,
+            tokens_in=tokens_in, tokens_out=tokens_out, latency_ms=turn.latency_ms,
+            source=self._billing_source(ctx), recap_depth=current_recap_depth(),
+            provider=getattr(self, "provider", None),
+            entry_id=getattr(self, "entry_id", None),
+            tab=getattr(self, "tab", None))
+        self._record(
+            ctx, slot=slot, streamed=False, outcome="ok",
+            model=turn.model, backend=turn.backend or self.backend_name,
+            provider=getattr(self, "provider", None),
+            entry_id=getattr(self, "entry_id", None),
+            tokens_in=tokens_in, tokens_out=tokens_out, latency_ms=turn.latency_ms,
+            ttft_ms=None, ttft_status="non_streaming",
+            cost=self._cost_fields(cost_rec, tokens_in, tokens_out),
+            attrs={"path": "chat", "tool_mode": tool_mode,
+                   "input_source": turn.usage.get("input_source"),
+                   "finish_reason": turn.finish_reason,
+                   "tool_calls": len(turn.tool_calls),
+                   "model_digest": turn.model_digest})
+        return turn
 
     def stream_complete(self, prompt: str, max_tokens: int = 512,
                         temperature: float = 0.7,

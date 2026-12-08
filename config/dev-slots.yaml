@@ -1,0 +1,7 @@
+# arail.dev-slots/v1: model slots for `arailctl dev` (software-factory).
+# Committed and empty on purpose. Machine-local slots go in lab/data/dev/slots.yaml,
+# which overlays this file. S1 accepts tiers local-small and local-code on the
+# ollama_native and openai_compat backends at a loopback endpoint; a frontier
+# tier or a cloud backend is refused by the loader.
+schema: arail.dev-slots/v1
+slots: {}

@@ -1,0 +1,117 @@
+______ test_the_summary_keeps_errors_and_not_run_beside_passed_and_failed ______
+    def test_the_summary_keeps_errors_and_not_run_beside_passed_and_failed():
+>       assert accept.final_summary("1 failed, 1 error in 0.1s\n") == {"passed": 0, "failed": 2, "errors": 1}
+E       AssertionError: assert {'failed': 2, 'passed': 0} == {'errors': 1,..., 'passed': 0}
+>       assert accept.check_floor(PYTEST, TEARDOWN_BASE, {"passed": 1, "failed": 0}) == ("ok", "")
+E       AssertionError: assert ('failed', 't...d or not run') == ('ok', '')
+E         At index 0 diff: 'failed' != 'ok'
+        base = {"passed": 1, "failed": 2, "errors": 1}
+>       assert accept.check_floor(PYTEST, base, {"passed": 2, "failed": 0})[0] == "ok"
+E       AssertionError: assert 'failed' == 'ok'
+E         + failed
+_ test_pytest_9_subtest_items_are_read_and_are_not_tests[1 passed, 2 subtests passed in 0.00s\n-want0] _
+output = '1 passed, 2 subtests passed in 0.00s\n'
+want = {'failed': 0, 'passed': 1}
+        ("1 passed, 2 subtests passed in 0.00s\n", {"passed": 1, "failed": 0}),
+        ("=== 1 failed, 1 passed, 2 subtests passed in 0.01s ===\n", {"passed": 1, "failed": 1}),
+        ("1 failed, 3 subtests passed, 1 skipped in 0.01s\n", {"passed": 0, "failed": 1, "not_run": 1}),
+        ("1 passed, 1 subtests failed in 0.01s\n", {"passed": 1, "failed": 0}),
+E       AssertionError: assert {} == {'failed': 0, 'passed': 1}
+E         {'failed': 0, 'passed': 1}
+_ test_pytest_9_subtest_items_are_read_and_are_not_tests[=== 1 failed, 1 passed, 2 subtests passed in 0.01s ===\n-want1] _
+output = '=== 1 failed, 1 passed, 2 subtests passed in 0.01s ===\n'
+want = {'failed': 1, 'passed': 1}
+        ("1 passed, 2 subtests passed in 0.00s\n", {"passed": 1, "failed": 0}),
+        ("=== 1 failed, 1 passed, 2 subtests passed in 0.01s ===\n", {"passed": 1, "failed": 1}),
+        ("1 failed, 3 subtests passed, 1 skipped in 0.01s\n", {"passed": 0, "failed": 1, "not_run": 1}),
+        ("1 passed, 1 subtests failed in 0.01s\n", {"passed": 1, "failed": 0}),
+E       AssertionError: assert {} == {'failed': 1, 'passed': 1}
+E         {'failed': 1, 'passed': 1}
+_ test_pytest_9_subtest_items_are_read_and_are_not_tests[1 failed, 3 subtests passed, 1 skipped in 0.01s\n-want2] _
+output = '1 failed, 3 subtests passed, 1 skipped in 0.01s\n'
+want = {'failed': 1, 'not_run': 1, 'passed': 0}
+        ("1 passed, 2 subtests passed in 0.00s\n", {"passed": 1, "failed": 0}),
+        ("=== 1 failed, 1 passed, 2 subtests passed in 0.01s ===\n", {"passed": 1, "failed": 1}),
+        ("1 failed, 3 subtests passed, 1 skipped in 0.01s\n", {"passed": 0, "failed": 1, "not_run": 1}),
+        ("1 passed, 1 subtests failed in 0.01s\n", {"passed": 1, "failed": 0}),
+E       AssertionError: assert {} == {'failed': 1,..., 'passed': 0}
+E         {'failed': 1, 'not_run': 1, 'passed': 0}
+_ test_pytest_9_subtest_items_are_read_and_are_not_tests[1 passed, 1 subtests failed in 0.01s\n-want3] _
+output = '1 passed, 1 subtests failed in 0.01s\n'
+want = {'failed': 0, 'passed': 1}
+        ("1 passed, 2 subtests passed in 0.00s\n", {"passed": 1, "failed": 0}),
+        ("=== 1 failed, 1 passed, 2 subtests passed in 0.01s ===\n", {"passed": 1, "failed": 1}),
+        ("1 failed, 3 subtests passed, 1 skipped in 0.01s\n", {"passed": 0, "failed": 1, "not_run": 1}),
+        ("1 passed, 1 subtests failed in 0.01s\n", {"passed": 1, "failed": 0}),
+E       AssertionError: assert {} == {'failed': 0, 'passed': 1}
+E         {'failed': 0, 'passed': 1}
+>       assert accept.final_summary("2 passed in 0.01s\n" + TAP, NODE) == {"passed": 1, "failed": 1}
+_ test_each_runner_reads_only_its_own_format[argv0-      Tests  3 passed (3)\n-want0] _
+argv = ['npx', 'vitest', 'run'], out = '      Tests  3 passed (3)\n'
+want = {'failed': 0, 'passed': 3}
+        (["npx", "vitest", "run"], "      Tests  3 passed (3)\n", {"passed": 3, "failed": 0}),
+        (["npx", "vitest", "run"], "Tests:       3 passed, 3 total\n", {}),
+        (["npx", "jest"], "Tests:       3 passed, 3 total\n", {"passed": 3, "failed": 0}),
+        (["mocha"], "\n  3 passing (9ms)\n", {"passed": 3, "failed": 0}),
+        (["python", "-m", "unittest"], "1 passed in 0.01s\n", {}),
+        (["pytest", "-q"], "1 passed in 0.01s\n", {"passed": 1, "failed": 0}),
+_ test_each_runner_reads_only_its_own_format[argv1-Tests:       3 passed, 3 total\n-want1] _
+argv = ['npx', 'vitest', 'run'], out = 'Tests:       3 passed, 3 total\n'
+        (["npx", "vitest", "run"], "      Tests  3 passed (3)\n", {"passed": 3, "failed": 0}),
+        (["npx", "vitest", "run"], "Tests:       3 passed, 3 total\n", {}),
+        (["npx", "jest"], "Tests:       3 passed, 3 total\n", {"passed": 3, "failed": 0}),
+        (["mocha"], "\n  3 passing (9ms)\n", {"passed": 3, "failed": 0}),
+        (["python", "-m", "unittest"], "1 passed in 0.01s\n", {}),
+        (["pytest", "-q"], "1 passed in 0.01s\n", {"passed": 1, "failed": 0}),
+_ test_each_runner_reads_only_its_own_format[argv2-Tests:       3 passed, 3 total\n-want2] _
+argv = ['npx', 'jest'], out = 'Tests:       3 passed, 3 total\n'
+want = {'failed': 0, 'passed': 3}
+        (["npx", "vitest", "run"], "      Tests  3 passed (3)\n", {"passed": 3, "failed": 0}),
+        (["npx", "vitest", "run"], "Tests:       3 passed, 3 total\n", {}),
+        (["npx", "jest"], "Tests:       3 passed, 3 total\n", {"passed": 3, "failed": 0}),
+        (["mocha"], "\n  3 passing (9ms)\n", {"passed": 3, "failed": 0}),
+        (["python", "-m", "unittest"], "1 passed in 0.01s\n", {}),
+        (["pytest", "-q"], "1 passed in 0.01s\n", {"passed": 1, "failed": 0}),
+want = {'failed': 0, 'passed': 3}
+        (["npx", "vitest", "run"], "      Tests  3 passed (3)\n", {"passed": 3, "failed": 0}),
+        (["npx", "vitest", "run"], "Tests:       3 passed, 3 total\n", {}),
+        (["npx", "jest"], "Tests:       3 passed, 3 total\n", {"passed": 3, "failed": 0}),
+        (["mocha"], "\n  3 passing (9ms)\n", {"passed": 3, "failed": 0}),
+        (["python", "-m", "unittest"], "1 passed in 0.01s\n", {}),
+        (["pytest", "-q"], "1 passed in 0.01s\n", {"passed": 1, "failed": 0}),
+_ test_each_runner_reads_only_its_own_format[argv4-1 passed in 0.01s\n-want4] __
+argv = ['python', '-m', 'unittest'], out = '1 passed in 0.01s\n', want = {}
+        (["npx", "vitest", "run"], "      Tests  3 passed (3)\n", {"passed": 3, "failed": 0}),
+        (["npx", "vitest", "run"], "Tests:       3 passed, 3 total\n", {}),
+        (["npx", "jest"], "Tests:       3 passed, 3 total\n", {"passed": 3, "failed": 0}),
+        (["mocha"], "\n  3 passing (9ms)\n", {"passed": 3, "failed": 0}),
+        (["python", "-m", "unittest"], "1 passed in 0.01s\n", {}),
+        (["pytest", "-q"], "1 passed in 0.01s\n", {"passed": 1, "failed": 0}),
+_ test_each_runner_reads_only_its_own_format[argv5-1 passed in 0.01s\n-want5] __
+argv = ['pytest', '-q'], out = '1 passed in 0.01s\n'
+want = {'failed': 0, 'passed': 1}
+        (["npx", "vitest", "run"], "      Tests  3 passed (3)\n", {"passed": 3, "failed": 0}),
+        (["npx", "vitest", "run"], "Tests:       3 passed, 3 total\n", {}),
+        (["npx", "jest"], "Tests:       3 passed, 3 total\n", {"passed": 3, "failed": 0}),
+        (["mocha"], "\n  3 passing (9ms)\n", {"passed": 3, "failed": 0}),
+        (["python", "-m", "unittest"], "1 passed in 0.01s\n", {}),
+        (["pytest", "-q"], "1 passed in 0.01s\n", {"passed": 1, "failed": 0}),
+tests/dev/test_round5_floor.py::test_the_summary_keeps_errors_and_not_run_beside_passed_and_failed
+FAILED tests/dev/test_round5_floor.py::test_the_summary_keeps_errors_and_not_run_beside_passed_and_failed
+FAILED tests/dev/test_round5_floor.py::test_a_fix_for_a_test_that_fails_and_errors_in_teardown_holds_the_floor
+FAILED tests/dev/test_round5_floor.py::test_the_teardown_rule_refuses_more_not_run_tests_than_base_had
+FAILED tests/dev/test_round5_floor.py::test_a_real_fix_beside_a_teardown_error_is_a_pass_through_the_loop
+FAILED tests/dev/test_round5_floor.py::test_pytest_9_subtest_items_are_read_and_are_not_tests[1 passed, 2 subtests passed in 0.00s\n-want0]
+FAILED tests/dev/test_round5_floor.py::test_pytest_9_subtest_items_are_read_and_are_not_tests[=== 1 failed, 1 passed, 2 subtests passed in 0.01s ===\n-want1]
+FAILED tests/dev/test_round5_floor.py::test_pytest_9_subtest_items_are_read_and_are_not_tests[1 failed, 3 subtests passed, 1 skipped in 0.01s\n-want2]
+FAILED tests/dev/test_round5_floor.py::test_pytest_9_subtest_items_are_read_and_are_not_tests[1 passed, 1 subtests failed in 0.01s\n-want3]
+FAILED tests/dev/test_round5_floor.py::test_a_real_fix_with_pytest_9_subtests_is_a_pass_through_the_loop
+FAILED tests/dev/test_round5_floor.py::test_a_pytest_shaped_line_in_a_node_test_run_is_not_a_summary
+FAILED tests/dev/test_round5_floor.py::test_a_tap_block_in_a_pytest_run_is_not_a_summary
+FAILED tests/dev/test_round5_floor.py::test_each_runner_reads_only_its_own_format[argv0-      Tests  3 passed (3)\n-want0]
+FAILED tests/dev/test_round5_floor.py::test_each_runner_reads_only_its_own_format[argv1-Tests:       3 passed, 3 total\n-want1]
+FAILED tests/dev/test_round5_floor.py::test_each_runner_reads_only_its_own_format[argv2-Tests:       3 passed, 3 total\n-want2]
+FAILED tests/dev/test_round5_floor.py::test_each_runner_reads_only_its_own_format[argv3-\n  3 passing (9ms)\n-want3]
+FAILED tests/dev/test_round5_floor.py::test_each_runner_reads_only_its_own_format[argv4-1 passed in 0.01s\n-want4]
+FAILED tests/dev/test_round5_floor.py::test_each_runner_reads_only_its_own_format[argv5-1 passed in 0.01s\n-want5]
+17 failed, 5 passed, 1 warning in 3.36s

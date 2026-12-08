@@ -1,0 +1,10 @@
+            return [accept.AcceptanceResult("unit", 1, False, 0.0, "1 failed", "sha256:x", {"failed": max(1, 6 - state["i"])})]
+FAILED tests/dev/test_loop.py::test_t4_line_has_no_double_discount - Attribut...
+FAILED tests/dev/test_loop.py::test_crossing_the_line_stubs_older_results_in_the_same_iteration_and_t4_does_not_fire
+FAILED tests/dev/test_loop.py::test_still_over_the_line_after_stubbing_is_t4_inside_iteration_one
+FAILED tests/dev/test_loop.py::test_the_latest_full_read_of_an_edited_file_survives_the_stubbing
+FAILED tests/dev/test_loop.py::test_an_estimate_over_the_declared_window_compacts_before_sending
+FAILED tests/dev/test_loop.py::test_an_estimate_still_over_the_window_after_compaction_is_t4_without_sending
+FAILED tests/dev/test_loop.py::test_a_reported_count_far_below_the_estimate_is_a_cut_prompt_and_t4
+FAILED tests/dev/test_loop.py::test_harness_overhead_is_under_200_ms_per_turn
+8 failed, 23 passed, 1 warning in 24.93s

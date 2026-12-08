@@ -1,0 +1,46 @@
+probing native tool calls (20 files, one call per turn) ...
+long-context call (a fact at 75% of the declared window) ...
+dev probe: gemma-4-26b-a4b (ollama_native, http://127.0.0.1:11434/v1)
+model digest: 23686e1fe3248deb4fc19071e07bb151464979cbfc3501414f3ad7fd1ac6e0f4
+native: PASS  valid calls 20 of 20, turns 21, name repairs 0, 8.8 s
+tool mode chosen: native
+long context: found the planted fact; target 24576 tokens, server reported 16387
+measured usable context: at least 16387 tokens (declared 32768)
+probe digest: sha256:cd67cc30a857b8927b07c42faf1155efb245f474000f413997178e96bb7d74ef
+
+What the numbers mean
+  valid tool calls
+      meaning: tool calls that named a real file, with valid arguments, one per turn, out of 20 in one session
+      bar and why: 20 of 20: at 95% per call a 30-call task completes 21% of the time, so one miss in twenty loses most tasks
+      out of range: 19 or fewer: the mode fails this model. Native failing and text passing means the server's tool parsing, not the model
+      the fault lives in: the mode named on the line; read the failure reason beside it
+  turns
+      meaning: model turns the session took
+      bar and why: 20 calls plus one answer turn; a hard stop at 26
+      out of range: more than 21: the model re-read files or wandered
+      the fault lives in: the model
+  name repairs
+      meaning: text-mode calls whose tool name was fixed by a unique case-insensitive match
+      bar and why: 0 is clean; any count is reported, never hidden; native mode never repairs
+      out of range: above 0: the model mis-cases tool names; the repair is the only one allowed
+      the fault lives in: the model's tool-name habits
+  session seconds
+      meaning: wall seconds for the whole session, including model load
+      bar and why: none; a screen, not a ranking
+      out of range: very long: the model was loading or swapping
+      the fault lives in: the runtime
+  long-context target
+      meaning: prompt tokens the long-context call aimed for (75% of the slot's usable_context)
+      bar and why: 75% leaves room for output and the next tool result (an estimate, trigger T4)
+      out of range: if the model cannot answer here, T4's 75% line is too high for this model
+      the fault lives in: the slot's usable_context
+  long-context prompt tokens
+      meaning: prompt tokens the server reported for the long-context call
+      bar and why: within 20% of the target; when the first guess is further off the size is rescaled once from the server's own count
+      out of range: still far below the target after the rescale: the server truncated the prompt (its effective window is smaller than the slot declares)
+      the fault lives in: the server's context setting, not the model
+  measured usable context
+      meaning: the largest prompt size at which the planted fact was found
+      bar and why: none yet: the first measurement of A7 (usable local context)
+      out of range: absent: the fact was not found, the window is smaller than declared
+      the fault lives in: the model or its context setting
