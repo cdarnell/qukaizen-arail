@@ -1,0 +1,16 @@
+profile op rules: (deny user-preference-write) (deny appleevent-send) (deny lsopen) (deny job-creation) (deny nvram-set) (deny nvram-delete) (deny distributed-notification-post)
+--- defaults write (synthetic domain) inside sandbox: rc=1
+Error: Could not write domain com.qukaizen.qa6.fd2e9ef0; exiting
+outside read of the domain: '' (empty/does not exist = write refused) Error: Domain 'com.qukaizen.qa6.fd2e9ef0' not found.
+--- osascript (mach + appleevent): rc=124
+2026-12-02 10:21:12.371 osascript[16937:10916675] _LSModifyNotification(result->notificationID, keyCount, codesToSet, 0, NULL, NULL, NULL) returned error -50 on line 282 in NotificationTracker *createTrackerForMask(KeyMask, id, CFTypeRef)
+--- launchctl submit: rc=1
+
+--- notifyutil -p (darwin notification, left open): rc=0
+
+--- python import pytest + uname: rc=0
+ok Darwin
+--- git --version: rc=0
+git version 2.54.0 (Apple Git-157)
+--- node --version: rc=0
+v26.12.1

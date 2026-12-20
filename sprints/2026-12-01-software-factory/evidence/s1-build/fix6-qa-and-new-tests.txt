@@ -1,0 +1,8 @@
+.................x...................................................... [ 69%]
+...............................                                          [100%]
+=============================== warnings summary ===============================
+tests/dev/test_qa_s1.py::test_qa_h1_code_in_one_sandboxed_run_cannot_loosen_the_next_run
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+XFAIL tests/dev/test_qa_s1.py::test_qa_l2_an_always_equal_return_value_is_not_a_pass - QA-L2: an always-equal return value passes (documented 'special-case' residual, SF17)
+102 passed, 1 xfailed, 1 warning in 23.47s

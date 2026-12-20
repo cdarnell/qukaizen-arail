@@ -1,0 +1,20 @@
+bench 20261202T031634Z: 7 tasks, validity check first (fails at parent, passes with the real fix)
+  pa-config: valid (parent exit 1, with the real fix exit 0)
+  arail-doctor: INVALID on this machine: the acceptance command does not pass with the real fix on this machine: FAILED tests/test_httpx_family.py::test_the_seeding_code_works_on_the_library_it_got_with_the_guard_installed[httpx] | !!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!! | 1 failed, 11 passed, 1 warning in 0.11s [the sandbox denies all network and any write outside the worktree; a test that opens a socket or writes elsewhere cannot pass in it]
+  3de-queuellm: valid (parent exit 1, with the real fix exit 0)
+  arail-nav: valid (parent exit 1, with the real fix exit 0)
+  ddac-manifest: valid (parent exit 1, with the real fix exit 0)
+  buddy-cli: valid (parent exit 1, with the real fix exit 0)
+  site-board: valid (parent exit 1, with the real fix exit 0)
+bench 20261202T031634Z  model gemma-4-26b-a4b (digest 23686e1fe3248deb), tool mode native
+
+  pa-config      valid; no runs (validity check only, or the time cap came first)
+  arail-doctor   INVALID on this machine (not counted as failed): the acceptance command does not pass with the real fix on this machine: FAILED tests/test_httpx_family.py::test_the_seeding_code_works_on_the_library_it_got_with_the_guard_installed[httpx] | !!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!! | 1 failed, 11 passed, 1 war
+  3de-queuellm   valid; no runs (validity check only, or the time cap came first)
+  arail-nav      valid; no runs (validity check only, or the time cap came first)
+  ddac-manifest  valid; no runs (validity check only, or the time cap came first)
+  buddy-cli      valid; no runs (validity check only, or the time cap came first)
+  site-board     valid; no runs (validity check only, or the time cap came first)
+
+tasks passed 0 of 7 (6 valid, 1 invalid); S1 win bar 3; false passes 0; runs 0 of 18; wall 69234 ms
+PARTIAL: validity check only; no loop runs

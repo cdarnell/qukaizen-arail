@@ -1,0 +1,157 @@
+[
+ {
+  "id": "pa-import",
+  "repo": "qukaizen-paperagents",
+  "sha": "9a7e8ae",
+  "kind": "ts",
+  "link": [
+   "node_modules"
+  ],
+  "src": [
+   "src/pactl/commands/import.ts"
+  ],
+  "tests": [
+   "tests/pactl/import.test.ts"
+  ],
+  "cmd": "npx vitest run tests/pactl/import.test.ts",
+  "excluded": "acceptance command does not pass with the real fix in a clean clone (needs a built dist/ or a Python env this machine lacks)"
+ },
+ {
+  "id": "pa-hook",
+  "repo": "qukaizen-paperagents",
+  "sha": "5c2a5ca",
+  "kind": "ts",
+  "link": [
+   "node_modules"
+  ],
+  "src": [
+   "src/hook/policyMode.ts"
+  ],
+  "tests": [
+   "tests/qa/hook-faults.test.ts"
+  ],
+  "cmd": "npx vitest run tests/qa/hook-faults.test.ts",
+  "excluded": "acceptance command does not pass with the real fix in a clean clone (needs a built dist/ or a Python env this machine lacks)"
+ },
+ {
+  "id": "pa-config",
+  "repo": "qukaizen-paperagents",
+  "sha": "493c1e1",
+  "kind": "ts",
+  "link": [
+   "node_modules"
+  ],
+  "src": [
+   "src/pactl/config.ts"
+  ],
+  "tests": [
+   "tests/observe/paths.test.ts"
+  ],
+  "cmd": "npx vitest run tests/observe/paths.test.ts"
+ },
+ {
+  "id": "arail-doctor",
+  "repo": "qukaizen-arail",
+  "sha": "2eb75e65",
+  "kind": "py",
+  "link": [],
+  "src": [
+   "src/arail/doctor.py"
+  ],
+  "tests": [
+   "tests/test_httpx_family.py"
+  ],
+  "cmd": "PYTHONPATH=src /Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest -q -x -p no:cacheprovider tests/test_httpx_family.py"
+ },
+ {
+  "id": "arail-nav",
+  "repo": "qukaizen-arail",
+  "sha": "be08e223",
+  "kind": "js",
+  "link": [],
+  "src": [
+   "src/arail/portal/static/nav.js"
+  ],
+  "tests": [
+   "tests/test_nav_activity_rows_textcontent.py"
+  ],
+  "cmd": "PYTHONPATH=src /Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python -m pytest -q -x -p no:cacheprovider tests/test_nav_activity_rows_textcontent.py"
+ },
+ {
+  "id": "3de-queuellm",
+  "repo": "qukaizen-3d-eval",
+  "sha": "1ec8891",
+  "kind": "ts",
+  "link": [
+   "node_modules"
+  ],
+  "src": [
+   "src/targets/queuellm.ts"
+  ],
+  "tests": [
+   "tests/queuellm-model-content-adapter.test.ts"
+  ],
+  "cmd": "node --experimental-strip-types --test tests/queuellm-model-content-adapter.test.ts"
+ },
+ {
+  "id": "nuc-spans",
+  "repo": "qukaizen-nucleus",
+  "sha": "133afacd",
+  "kind": "py",
+  "link": [],
+  "src": [
+   "nucleus/mint/spans.py"
+  ],
+  "tests": [
+   "tests/unit/test_mint_spans.py"
+  ],
+  "cmd": "/Users/netsushi/ProJects/qukaizen-nucleus/venv/bin/python -m pytest -q -x -p no:cacheprovider --no-cov tests/unit/test_mint_spans.py",
+  "excluded": "acceptance command does not pass with the real fix in a clean clone (needs a built dist/ or a Python env this machine lacks)"
+ },
+ {
+  "id": "ddac-manifest",
+  "repo": "qukaizen-ddac",
+  "sha": "669483c",
+  "kind": "ts",
+  "link": [
+   "node_modules"
+  ],
+  "src": [
+   "src/curation/adapters/paperagents-manifest.ts"
+  ],
+  "tests": [
+   "tests/paperagents-manifest-xref.test.ts"
+  ],
+  "cmd": "node --experimental-strip-types --test tests/paperagents-manifest-xref.test.ts"
+ },
+ {
+  "id": "buddy-cli",
+  "repo": "qukaizen-buddy",
+  "sha": "56cc1670e",
+  "kind": "py",
+  "link": [],
+  "src": [
+   "buddy/src/buddy/cli.py"
+  ],
+  "tests": [
+   "buddy/tests/test_cli.py"
+  ],
+  "cmd": "cd buddy && PYTHONPATH=src /Users/netsushi/ProJects/qukaizen-buddy/.venv/bin/python -m pytest -q -x -p no:cacheprovider tests/test_cli.py"
+ },
+ {
+  "id": "site-board",
+  "repo": "qukaizen-site",
+  "sha": "2f4d3ab",
+  "kind": "ts",
+  "link": [
+   "node_modules"
+  ],
+  "src": [
+   "scripts/lib/3d-eval-board-cards.mts"
+  ],
+  "tests": [
+   "scripts/test-3d-eval.mts"
+  ],
+  "cmd": "node --experimental-strip-types scripts/test-3d-eval.mts"
+ }
+]

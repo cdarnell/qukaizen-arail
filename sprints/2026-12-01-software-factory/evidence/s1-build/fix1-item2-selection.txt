@@ -1,0 +1,84 @@
+selection: repo qukaizen-arail, ref origin/main at 02fc6212bd6f52c74720711b3074fab662eec16f, commits before 2026-12-01T21:08:58-05:00, newest first
+
+skipped 13 candidates before the choice:
+  be08e2238b5a  2026-11-15 fix(portal): Recent-activity rows use textContent, not innerHTML (TD61)
+      -> already a bench task
+  (and 12 commits that are not fix commits, not listed)
+
+CHOSEN 7e62265fb45a2811ad228580c8f07da659f68792  (arail-the-mode-toggle-line-no)
+- id: arail-the-mode-toggle-line-no
+  status: live
+  repo: qukaizen-arail
+  remote: git@github.com:cdarnell/qukaizen-arail.git
+  parent: 4f51a12a1f253263c60e80a0bb7554e417af6428
+  fix: 7e62265fb45a2811ad228580c8f07da659f68792
+  tests:
+  - path: tests/test_egress_docs.py
+    sha256: d28ac13b78d34c6af0dbdee71cbc4bb9da9c5761c45e2b65771acdf34371e26b
+  fix_source:
+  - path: src/arail/agents/_builtin_buddy.py
+    added: 27
+    deleted: 1
+  link: []
+  acceptance:
+    id: unit
+    kind: test
+    argv:
+    - python
+    - -m
+    - pytest
+    - -q
+    - -x
+    - -p
+    - no:cacheprovider
+    - tests/test_egress_docs.py
+    cwd: .
+    env:
+      PYTHONPATH: src
+    timeout_s: 300
+  env_prepare: []
+  written_after_fix: true
+  goal: 'fix(buddy): the mode-toggle line no longer says "Sealed back up" while the egress guard knows a library is open (R-W1)
+
+
+    When the operator flips the lab back to airgapped, Buddy''s watcher said "Sealed back up. Agents can''t reach the
+
+    public internet." in every state. The architect''s re-review ran it with the guard unable to patch httpx2 or httpx:
+
+    the Network Policy modal, the nav badge and the status endpoint all said those requests are NOT blocked, and an
+
+    async request through the library reached the network layer, yet Buddy said the lab was sealed. It is the one
+
+    sentence the operator hears at the moment they turn the airgap back on.
+
+
+    Now, when arail.egress.uncovered() names a library and the new mode is airgapped, the observation reads
+
+    "Sealed back up, except httpx2: the egress guard could not patch it, so its requests still go out. The Network
+
+    Policy modal has the details." (plural for two libraries) at severity warn, which outranks an info when several
+
+    observations land in one tick. With nothing unguarded the line and its severity are exactly what they were.
+
+    The helper reads the guard''s state without ever raising (a watcher must not); if it cannot read it, Buddy keeps
+
+    its usual line and the modal and the activity log carry the warning.
+
+
+    Tests (tests/test_egress_docs.py, +3 cases per library state): the whole-guard line is unchanged, the open-library
+
+    line for each installed library and for all of them, and the "Door''s open" line is left alone. Red first: against
+
+    the unmodified watcher the open-library case failed 1 (ci, lock, py310) and 3 (both) and the other two passed.
+
+    Five mutants of the fix are caught in the both leg (severity left at info, only the first library named, the
+
+    "still go out" clause dropped, the helper always empty, the qualification never applied).
+
+    test_egress_docs.py: 78 -> 81 in ci, lock and py310, 90 -> 96 in both; the three existing Buddy watcher files
+
+    (22 cases) pass unchanged in all four.
+
+
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>'
+

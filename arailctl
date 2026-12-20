@@ -253,6 +253,9 @@ EOF
     uninstall-daemon  remove launchd supervision (back to dev/foreground mode)
     tier [<tier>]   switch (or print) the feature-set tier — minimalist | maximus
                     ('upgrade' is a permanent alias — see docs/cli.md)
+    dev <verb>      local development agent: dev "<goal>" --accept "<argv>" | run <spec> |
+                    continue | probe | status | report <task> | verify <task> | bench
+                    (local model, sandboxed worktree, never pushes or merges; see docs/dev-agent.md)
     deep <op>       QueueLLM 2nd inference: install (bundled binary) | rebuild (source) |
                     update (wheel) | status | probe [--json] [--force] (5 deep calls in
                     a fresh process; the only test that deep actually generates)
@@ -837,6 +840,27 @@ case "$cmd" in
                 fi
                 exec "$PYTHON" -m arail.deep_probe "$@" ;;
         esac
+        ;;
+    dev)
+        # Local development agent (software-factory S1): `arailctl dev "<goal>" --accept "<argv>"`,
+        # `dev run|continue|probe|status|report|verify|bench`. Local models only, in a sandboxed
+        # worktree; it never pushes or merges. See docs/dev-agent.md and docs/cli.md.
+        # Exit 5 = not run, nothing recorded (no interpreter here, as for `deep probe`).
+        if [[ -z "${PYTHON:-}" ]]; then
+            if [[ -x "$REPO_ROOT/.venv/bin/python" ]]; then
+                export PYTHON="$REPO_ROOT/.venv/bin/python"
+            else
+                echo -e "${RED}[${LAB_SHORT_NAME}]${RESET} not run: missing .venv — run ./arailctl setup first (dev uses the lab's own venv). Nothing was recorded." >&2
+                exit 5
+            fi
+        fi
+        if ! command -v "$PYTHON" >/dev/null 2>&1; then
+            echo -e "${RED}[${LAB_SHORT_NAME}]${RESET} not run: $PYTHON is not an executable file. Nothing was recorded." >&2
+            exit 5
+        fi
+        # Run this checkout's source, whichever checkout the venv was installed from.
+        export PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+        exec "$PYTHON" -m arail.dev "$@"
         ;;
     install)
         exec bash "$REPO_ROOT/scripts/install.sh" "$@"

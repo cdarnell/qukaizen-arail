@@ -1,0 +1,5 @@
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/dev/test_bench.py::test_the_out_of_band_rerun_leaves_out_test_tree_files_a_loop_run_can_write
+FAILED tests/dev/test_bench.py::test_the_test_tree_globs_cover_the_usual_test_layouts
+2 failed, 17 deselected, 1 warning in 0.68s

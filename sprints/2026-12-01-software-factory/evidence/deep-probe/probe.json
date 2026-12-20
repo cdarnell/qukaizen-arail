@@ -1,0 +1,221 @@
+{
+  "schema": "arail.deep-probe/v1",
+  "outcome": "fail",
+  "exit_code": 1,
+  "not_run_reason": null,
+  "started_at": "2026-12-01T23:10:43Z",
+  "finished_at": "2026-12-01T23:10:55Z",
+  "duration_s": 11.7,
+  "python": "/Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python",
+  "binary": {
+    "module": "aerollm_api",
+    "resolves_to": "/Users/netsushi/ProJects/qukaizen-arail/.venv/lib/python3.11/site-packages/aerollm_api/__init__.py",
+    "native_path": "/Users/netsushi/ProJects/qukaizen-arail/.venv/lib/python3.11/site-packages/aerollm_api/aerollm_api.abi3.so",
+    "sha256": "d62e1e16e93c264b79eae35e5766a84f56091ed8e4cc66a89e18791effc7579e",
+    "bytes": 21894128,
+    "mtime": "2026-06-28T14:35:55Z",
+    "version": "0.1.0-rc.2",
+    "shadowed": [
+      {
+        "path": "/Users/netsushi/ProJects/qukaizen-arail/.venv/lib/python3.11/site-packages/aerollm_api.abi3.so",
+        "sha256": "b780d7240e7383586a7860349ad9aa02435870cd70f47a05ee6a3c494e9500a3",
+        "mtime": "2026-05-03T03:05:58Z"
+      }
+    ]
+  },
+  "model": {
+    "name": "Qwen2.5-7B-Instruct-4bit",
+    "dir": "/Users/Shared/models",
+    "disk_gib": 4.0
+  },
+  "runtime": {
+    "ring_depth": 2,
+    "ring_depth_source": "profile:balanced",
+    "kv_budget_gib": 18.69,
+    "max_tokens": 384,
+    "temperature": 0.2,
+    "prompt_set_sha256": "b5bcb562d908f5d8c843cfe0b0461bfdeb39933339b45e332e91120f7918641e"
+  },
+  "memory": {
+    "available_gib": 23.8,
+    "needed_gib": 6.0,
+    "holders": [],
+    "forced": false
+  },
+  "load": {
+    "ok": true,
+    "seconds": 3.64,
+    "error": null
+  },
+  "calls": [
+    {
+      "index": 1,
+      "kind": "short",
+      "prompt_tokens": 33,
+      "ok": true,
+      "seconds": 7.61,
+      "words_out": 30,
+      "error": null,
+      "end": "answered"
+    },
+    {
+      "index": 2,
+      "kind": "long",
+      "prompt_tokens": 1933,
+      "ok": false,
+      "seconds": 0.0,
+      "words_out": 0,
+      "error": "RuntimeError: backend `mlx-native` failed: apply_pre_block: Qwen2Model::forward (prefill head): \"[rms_norm] (*weight) must have the same size as the last dimension of x but has 1 elements. at /Users/netsushi/ProJects/aerollm/target/release/build/pmetal-mlx-sys-7885446c0755f392/out/mlx-c-staged/mlx/…",
+      "end": "error"
+    },
+    {
+      "index": 3,
+      "kind": "short-repeat",
+      "prompt_tokens": 33,
+      "ok": false,
+      "seconds": 0.01,
+      "words_out": 0,
+      "error": "RuntimeError: backend `mlx-native` failed: apply_pre_block: Qwen2Model::forward (prefill head): \"[rms_norm] (*weight) must have the same size as the last dimension of x but has 1 elements. at /Users/netsushi/ProJects/aerollm/target/release/build/pmetal-mlx-sys-7885446c0755f392/out/mlx-c-staged/mlx/…",
+      "end": "error"
+    },
+    {
+      "index": 4,
+      "kind": "long-shared-prefix",
+      "prompt_tokens": 1933,
+      "ok": false,
+      "seconds": 0.01,
+      "words_out": 0,
+      "error": "RuntimeError: backend `mlx-native` failed: apply_pre_block: Qwen2Model::forward (prefill head): \"[rms_norm] (*weight) must have the same size as the last dimension of x but has 1 elements. at /Users/netsushi/ProJects/aerollm/target/release/build/pmetal-mlx-sys-7885446c0755f392/out/mlx-c-staged/mlx/…",
+      "end": "error"
+    },
+    {
+      "index": 5,
+      "kind": "short-2",
+      "prompt_tokens": 34,
+      "ok": false,
+      "seconds": 0.01,
+      "words_out": 0,
+      "error": "RuntimeError: backend `mlx-native` failed: apply_pre_block: Qwen2Model::forward (prefill head): \"[rms_norm] (*weight) must have the same size as the last dimension of x but has 1 elements. at /Users/netsushi/ProJects/aerollm/target/release/build/pmetal-mlx-sys-7885446c0755f392/out/mlx-c-staged/mlx/…",
+      "end": "error"
+    }
+  ],
+  "passed": 1,
+  "total": 5,
+  "median_ok_s": 7.61,
+  "first_error": {
+    "call": 2,
+    "kind": "long",
+    "error": "RuntimeError: backend `mlx-native` failed: apply_pre_block: Qwen2Model::forward (prefill head): \"[rms_norm] (*weight) must have the same size as the last dimension of x but has 1 elements. at /Users/netsushi/ProJects/aerollm/target/release/build/pmetal-mlx-sys-7885446c0755f392/out/mlx-c-staged/mlx/…"
+  },
+  "stderr_tail": [],
+  "verdict_store": {
+    "path": "/private/tmp/claude-501/-Users-netsushi-ProJects--claude-worktrees-switching-to-sonnet-4c3e97/45c9a970-8d6a-4f8c-a97b-cef0c83e8b50/scratchpad/deep/verdict.json",
+    "written": true,
+    "error": null,
+    "still_failing": false
+  },
+  "teaching": {
+    "exit_code": {
+      "meaning": "the process exit code: 0 five of five and recorded passing, 1 deep is not cleared, 5 not run, 130 interrupted",
+      "threshold": "0, and only 0 clears a recorded failure",
+      "out_of_range": "1: fewer than five answered, so deep is failing; or five answered but the result could not be saved or a failure elsewhere still stands, so deep is not cleared. 5: nothing ran and nothing was recorded, so fix the line that says why and run it again",
+      "failure_lives_in": "the line that explains it: the first error for 1 (or the NOT SAVED line, or the line about a failure elsewhere), the not-run reason for 5"
+    },
+    "duration_s": {
+      "meaning": "whole probe wall time, from lock to record",
+      "threshold": "under 30 minutes by the deadlines",
+      "out_of_range": "longer: a deadline did not fire",
+      "failure_lives_in": "deep_probe.py"
+    },
+    "model.disk_gib": {
+      "meaning": "weights on disk, about the resident size",
+      "threshold": "input to the memory bar; about 4.0 GiB for the 4-bit 7B",
+      "out_of_range": "far from 4 GiB for this model: the wrong model dir",
+      "failure_lives_in": "AEROLLM_MODEL and ARAIL_MODELS_DIR"
+    },
+    "runtime.ring_depth": {
+      "meaning": "layer blocks QueueLLM keeps resident, set by the profile",
+      "threshold": "none; recorded because a pass at one depth does not prove another",
+      "out_of_range": "a depth other than the lab runtime's: the result may not carry over to the lab",
+      "failure_lives_in": "AEROLLM_RING_DEPTH or the runtime profile"
+    },
+    "runtime.kv_budget_gib": {
+      "meaning": "the KV cache budget ARAIL gave the runtime",
+      "threshold": "set from AEROLLM_KV_BUDGET_PCT and available memory",
+      "out_of_range": "very small: prompts may fail for memory, not for the bug",
+      "failure_lives_in": ".env and available memory"
+    },
+    "runtime.max_tokens": {
+      "meaning": "new tokens each call may produce",
+      "threshold": "384, the same as the day-1 check, so results compare",
+      "out_of_range": "another value: results no longer compare with DAY1.json",
+      "failure_lives_in": "the deep_probe.py constants"
+    },
+    "runtime.temperature": {
+      "meaning": "sampling temperature of each call",
+      "threshold": "0.2, the same as the day-1 check, so results compare",
+      "out_of_range": "another value: results no longer compare with DAY1.json",
+      "failure_lives_in": "the deep_probe.py constants"
+    },
+    "memory.available_gib": {
+      "meaning": "memory available before loading",
+      "threshold": "at least the weights on disk plus headroom, or the probe refuses unless --force",
+      "out_of_range": "below: a second copy could push the Mac into swap",
+      "failure_lives_in": "other processes (see the holders on the memory line)"
+    },
+    "memory.needed_gib": {
+      "meaning": "weights on disk plus headroom for activations and the runtime beyond the KV budget",
+      "threshold": "the bar for memory.available_gib",
+      "out_of_range": "far above weights plus headroom: the weights size was misread",
+      "failure_lives_in": "model.disk_gib and the model dir"
+    },
+    "load.seconds": {
+      "meaning": "weights load plus runtime start",
+      "threshold": "must end within the load deadline, 300 s unless ARAIL_DEEP_PROBE_LOAD_TIMEOUT_S says otherwise",
+      "out_of_range": "slow: disk or memory pressure",
+      "failure_lives_in": "the model dir and the runtime"
+    },
+    "calls[].prompt_tokens": {
+      "meaning": "prompt length after ARAIL's chat wrap, by the model's tokenizer",
+      "threshold": "short about 33; long about 1,933, the size of a chat turn with lab context",
+      "out_of_range": "absent: the tokenizer did not load (the prompts were still sent)",
+      "failure_lives_in": "the model dir's tokenizer files"
+    },
+    "calls[].seconds": {
+      "meaning": "wall time of one call",
+      "threshold": "must end within the per-call deadline, 300 s unless ARAIL_DEEP_PROBE_CALL_TIMEOUT_S says otherwise",
+      "out_of_range": "about 0.0 s with an error: it failed before the first token (in prefill)",
+      "failure_lives_in": "the runtime"
+    },
+    "calls[].words_out": {
+      "meaning": "words in the answer",
+      "threshold": "above 0; an empty answer counts as a failure",
+      "out_of_range": "0: an empty answer",
+      "failure_lives_in": "runtime decode"
+    },
+    "passed": {
+      "meaning": "deep calls that answered with non-empty text, out of 5 in a row in one fresh process",
+      "threshold": "5/5: every consumer makes more than one call per process, and call 2 is where every known broken build fails",
+      "out_of_range": "1/5: answers once per process (the call-2 bug). 0/5: cannot answer at all. 2-4: intermittent, treated as failing",
+      "failure_lives_in": "the QueueLLM binary on the binary line, not ARAIL settings; read the first error"
+    },
+    "total": {
+      "meaning": "calls attempted",
+      "threshold": "5",
+      "out_of_range": "fewer: the probe stopped early (a crash or a timeout)",
+      "failure_lives_in": "the supervisor's record and the stderr tail"
+    },
+    "median_ok_s": {
+      "meaning": "middle wall time of the calls that answered: prefill plus up to 384 new tokens",
+      "threshold": "none for this probe; an interactive deep answer should stay under 120 s",
+      "out_of_range": "over 120 s: memory pressure or a slow build. No value: nothing answered",
+      "failure_lives_in": "runtime decode speed, or memory on this Mac (see the memory line)"
+    },
+    "first_error.call": {
+      "meaning": "index of the first failed call",
+      "threshold": "absent when all pass",
+      "out_of_range": "2: the known call-2 bug. 1: cannot answer at all",
+      "failure_lives_in": "the runtime"
+    }
+  }
+}

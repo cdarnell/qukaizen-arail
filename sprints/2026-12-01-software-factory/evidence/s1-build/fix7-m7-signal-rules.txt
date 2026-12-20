@@ -1,0 +1,28 @@
+== rules after (allow default): 
+kill call returned
+child signal ok
+self ok
+/private/tmp/claude-501/-Users-netsushi-ProJects--claude-worktrees-switching-to-sonnet-4c3e97/45c9a970-8d6a-4f8c-a97b-cef0c83e8b50/scratchpad/sig.sh: line 14:  6843 Terminated: 15          /bin/sleep 60
+VICTIM DEAD
+== rules after (allow default): (deny signal (target others))
+kill call returned
+child signal ok
+self ok
+/private/tmp/claude-501/-Users-netsushi-ProJects--claude-worktrees-switching-to-sonnet-4c3e97/45c9a970-8d6a-4f8c-a97b-cef0c83e8b50/scratchpad/sig.sh: line 14:  6849 Terminated: 15          /bin/sleep 60
+VICTIM DEAD
+== rules after (allow default): (deny signal)(allow signal (target self))
+Traceback (most recent call last):
+  File "<string>", line 9, in <module>
+PermissionError: [Errno 1] Operation not permitted
+denied [Errno 1] Operation not permitted
+VICTIM ALIVE
+== rules after (allow default): (deny signal)(allow signal (target same-sandbox))
+denied [Errno 1] Operation not permitted
+child signal ok
+self ok
+VICTIM ALIVE
+== rules after (allow default): (deny signal)(allow signal (target children))
+denied [Errno 1] Operation not permitted
+child signal ok
+self ok
+VICTIM ALIVE

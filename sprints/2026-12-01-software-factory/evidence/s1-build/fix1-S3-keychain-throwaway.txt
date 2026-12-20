@@ -1,0 +1,6 @@
+add rc 0 
+unsandboxed find rc 0 value matches: True
+sandbox, allow default only -> rc 44 value leaked: False | security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.
+sandbox, with mach deny -> rc 44 value leaked: False | security: SecKeychainSearchCreateFromAttributes: One or more parameters passed to a function were not valid. / security: SecKeychainSearchCopyNext: The specified 
+delete rc 0
+after delete, find rc 44 (44 = gone)

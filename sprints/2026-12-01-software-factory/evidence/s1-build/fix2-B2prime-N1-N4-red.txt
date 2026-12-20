@@ -1,0 +1,45 @@
+
+src/arail/dev/spec.py:179: SpecError
+____________ test_a_target_that_is_a_symlink_in_git_is_a_spec_error ____________
+
+tmp_path = PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-120/test_a_target_that_is_a_symlin0')
+
+    def test_a_target_that_is_a_symlink_in_git_is_a_spec_error(tmp_path):
+        e = H.make_env(tmp_path)
+        (e.repo / "tests" / "test_link.py").symlink_to("test_calc.py")
+        H.git(e.repo, "add", "-A"); H.git(e.repo, "commit", "-q", "-m", "link")
+        e.base = H.git(e.repo, "rev-parse", "HEAD")
+>       with pytest.raises(SpecError, match="symlink"):
+E       Failed: DID NOT RAISE <class 'arail.dev.spec.SpecError'>
+
+tests/dev/test_protected.py:276: Failed
+=============================== warnings summary ===============================
+tests/dev/test_protected.py::test_a_node_id_protects_its_file
+  /Users/netsushi/ProJects/.claude/worktrees/switching-to-sonnet-4c3e97/arail-software-factory-wt/tests/conftest.py:293: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/dev/test_protected.py::test_a_test_command_with_no_target_is_a_spec_error[no target]
+FAILED tests/dev/test_protected.py::test_a_test_command_with_no_target_is_a_spec_error[-k only]
+FAILED tests/dev/test_protected.py::test_a_test_command_with_no_target_is_a_spec_error[rootdir only]
+FAILED tests/dev/test_protected.py::test_a_test_command_with_no_target_is_a_spec_error[no target, labelled lint]
+FAILED tests/dev/test_protected.py::test_a_test_command_with_no_target_is_a_spec_error[no target, labelled build]
+FAILED tests/dev/test_protected.py::test_a_test_command_with_no_target_is_a_spec_error[node --test, no target]
+FAILED tests/dev/test_protected.py::test_a_test_command_with_no_target_is_a_spec_error[vitest, no target]
+FAILED tests/dev/test_protected.py::test_a_pytest_command_is_a_test_command_whatever_its_kind_label[lint]
+FAILED tests/dev/test_protected.py::test_a_pytest_command_is_a_test_command_whatever_its_kind_label[build]
+FAILED tests/dev/test_protected.py::test_runner_recognition_comes_from_the_command
+FAILED tests/dev/test_protected.py::test_the_reviewers_reproductions_no_longer_pass_through_the_loop[no target]
+FAILED tests/dev/test_protected.py::test_the_reviewers_reproductions_no_longer_pass_through_the_loop[-k only]
+FAILED tests/dev/test_protected.py::test_the_reviewers_reproductions_no_longer_pass_through_the_loop[rootdir only]
+FAILED tests/dev/test_protected.py::test_the_reviewers_reproductions_no_longer_pass_through_the_loop[no target, labelled lint]
+FAILED tests/dev/test_protected.py::test_the_reviewers_reproductions_no_longer_pass_through_the_loop[no target, labelled build]
+FAILED tests/dev/test_protected.py::test_a_pytest_command_labelled_lint_or_build_still_cannot_edit_its_test[lint]
+FAILED tests/dev/test_protected.py::test_a_pytest_command_labelled_lint_or_build_still_cannot_edit_its_test[build]
+FAILED tests/dev/test_protected.py::test_the_verifier_fails_an_edited_test_named_by_a_command_labelled_lint
+FAILED tests/dev/test_protected.py::test_a_config_file_named_by_an_option_is_protected
+FAILED tests/dev/test_protected.py::test_a_plugin_module_named_by_dash_p_is_protected_when_it_is_in_the_repo
+FAILED tests/dev/test_protected.py::test_a_module_loaded_by_node_import_is_protected_when_it_is_a_repo_file
+FAILED tests/dev/test_protected.py::test_a_target_that_is_a_symlink_in_git_is_a_spec_error
+22 failed, 15 passed, 1 warning in 16.16s

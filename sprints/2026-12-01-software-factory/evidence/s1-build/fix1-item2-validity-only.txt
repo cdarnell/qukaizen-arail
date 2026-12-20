@@ -1,0 +1,14 @@
+bench 20261202T032829Z: 7 tasks, validity check first (fails at parent, passes with the real fix)
+  pa-config: valid (parent exit 1, with the real fix exit 0)
+  arail-mode-toggle: valid (parent exit 1, with the real fix exit 0)
+  3de-queuellm: valid (parent exit 1, with the real fix exit 0)
+  arail-nav: valid (parent exit 1, with the real fix exit 0)
+  ddac-manifest: valid (parent exit 1, with the real fix exit 0)
+  buddy-cli: valid (parent exit 1, with the real fix exit 0)
+  site-board: valid (parent exit 1, with the real fix exit 0)
+bench 20261202T032829Z  model gemma-4-26b-a4b (digest 23686e1fe3248deb), tool mode native
+T4 line 23946 tokens = min(0.75 x declared window 32768 = 24576, probe-measured 23946) = 23946
+interpreter pa-config: npx (11.20.0)
+interpreter arail-mode-toggle: /Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python (Python 3.11.17)
+interpreter 3de-queuellm: node (v26.12.1)
+interpreter arail-nav: /Users/netsushi/ProJects/qukaizen-arail/.venv/bin/python (Python 3.11.17)

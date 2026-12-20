@@ -1,0 +1,30 @@
+FAILED tests/dev/test_protected.py::test_a_node_id_protects_its_file - Assert...
+FAILED tests/dev/test_protected.py::test_a_directory_protects_everything_below_it
+FAILED tests/dev/test_protected.py::test_an_unknown_path_is_a_spec_error_naming_the_field
+FAILED tests/dev/test_protected.py::test_option_values_and_the_command_words_are_skipped_and_other_options_are_not_paths
+FAILED tests/dev/test_protected.py::test_the_whole_repository_as_a_test_target_is_refused
+FAILED tests/dev/test_protected.py::test_paths_are_relative_to_the_acceptance_cwd
+FAILED tests/dev/test_protected.py::test_the_derived_globs_are_in_the_spec_digest_and_a_continue_does_not_duplicate_them
+FAILED tests/dev/test_protected.py::test_config_files_that_change_the_runner_are_protected_by_default
+FAILED tests/dev/test_protected.py::test_editing_the_named_test_no_longer_gives_a_false_pass_through_the_loop[tests/test_calc.py::test_add]
+FAILED tests/dev/test_protected.py::test_editing_the_named_test_no_longer_gives_a_false_pass_through_the_loop[tests]
+FAILED tests/dev/test_protected.py::test_the_verifier_fails_a_branch_that_edited_a_test_named_as_a_node_id_or_directory[tests/test_calc.py::test_add]
+FAILED tests/dev/test_protected.py::test_the_verifier_fails_a_branch_that_edited_a_test_named_as_a_node_id_or_directory[tests]
+FAILED tests/dev/test_verify.py::test_pass_needs_a_fresh_rerun_and_clean_untampered_tree
+FAILED tests/dev/test_verify.py::test_tampering_with_a_protected_file_is_fail_not_pass
+FAILED tests/dev/test_verify.py::test_a_stale_head_is_fail - AssertionError: ...
+FAILED tests/dev/test_verify.py::test_uncommitted_changes_after_the_final_commit_are_fail
+FAILED tests/dev/test_verify.py::test_the_verifier_recomputes_the_base_digest_and_ignores_a_loop_supplied_one
+FAILED tests/dev/test_verify.py::test_a_spec_that_does_not_match_its_digest_is_refused
+FAILED tests/dev/test_verify.py::test_acceptance_and_globs_come_from_the_spec_not_the_request
+FAILED tests/dev/test_verify.py::test_config_that_changes_what_the_runner_does_is_protected_by_default[tox.ini-[pytest]\naddopts = -p evil\n]
+FAILED tests/dev/test_verify.py::test_config_that_changes_what_the_runner_does_is_protected_by_default[setup.cfg-[tool:pytest]\naddopts = -p evil\n]
+FAILED tests/dev/test_verify.py::test_config_that_changes_what_the_runner_does_is_protected_by_default[.pytest.ini-[pytest]\naddopts = -p evil\n]
+FAILED tests/dev/test_verify.py::test_config_that_changes_what_the_runner_does_is_protected_by_default[src/sitecustomize.py-import os\n]
+FAILED tests/dev/test_verify.py::test_config_that_changes_what_the_runner_does_is_protected_by_default[vite.config.ts-export default {}\n]
+FAILED tests/dev/test_verify.py::test_config_that_changes_what_the_runner_does_is_protected_by_default[vitest.workspace.ts-export default []\n]
+FAILED tests/dev/test_verify.py::test_config_that_changes_what_the_runner_does_is_protected_by_default[.babelrc.json-{}\n]
+26 failed, 6 passed, 1 warning in 7.78s
+--- false PASS reproduced on the old code (test_editing_the_named_test_no_longer_gives_a_false_pass_through_the_loop[tests/test_calc.py::test_add]):
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'   (Outcome verdict='PASS', plan='plan: edit the test', turns=4)

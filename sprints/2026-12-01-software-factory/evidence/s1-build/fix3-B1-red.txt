@@ -1,0 +1,123 @@
+# red on the old code (e5739304 plus a stub shadow module so the test file imports); tests/dev/test_shadow.py
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: assert not True
+E        +  where True = exists()
+E        +    where exists = (PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-142/test_a_new_file_that_shadows_t9/ws/wt-root/t-fix-calc') / 'src/os/__init__.py').exists
+E        +      where PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-142/test_a_new_file_that_shadows_t9/ws/wt-root/t-fix-calc') = Worktree(path=PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-142/test_a...5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-142/test_a_new_file_that_shadows_t9/ws/qukaizen-arail'), links=[]).path
+E        +        where Worktree(path=PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-142/test_a...5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-142/test_a_new_file_that_shadows_t9/ws/qukaizen-arail'), links=[]) = Job(spec=TaskSpec(id='t-fix-calc', slug='fix-calc', repo='qukaizen-arail', base='cd74f895b721ea3fc77ca34bd0c3e235db231...nl'), clock=<built-in function monotonic>, verify_fn=None, emit=<built-in method append of list object at 0x10cd4e4c0>).wt
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: every acceptance command exits 0 on a fresh worktree at the head commit
+E       assert 'PASS' != 'PASS'
+E        +  where 'PASS' = Outcome(verdict='PASS', reason='every acceptance command exits 0 on a fresh worktree at the head commit', escalation=N..._errors=0, repairs=0, t4_line=3072, t4_basis='0.75 x declared window 4096 = 3072 (no probe measurement of the window)').verdict
+E        +  and   'PASS' = loop.PASS
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}, ...}
+E       assert (0 == 1)
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}, ...}
+E       assert (0 == 1)
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}, ...}
+E       assert (0 == 1)
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}, ...}
+E       assert (0 == 1)
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}, ...}
+E       assert (0 == 1)
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}, ...}
+E       assert (0 == 1)
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}, ...}
+E       assert (0 == 1)
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}, ...}
+E       assert (0 == 1)
+E       AssertionError: {'clean': True, 'exits': {'unit': 0}, 'head_ok': True, 'output_digests': {'unit': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}, ...}
+E       assert (0 == 1)
+E       AssertionError: {'clean': True, 'exits': {'unit': 1}, 'head_ok': True, 'output_digests': {'unit': 'sha256:4b443c6124b67e4d622c29b58befbfc3383715ddc51b6b2e0795d868fbc9b587'}, ...}
+E       assert (1 == 1 and 'FLAKY' == 'FAIL'
+E         
+E        
+E         + FLAKY)
+E       AssertionError: {'clean': True, 'exits': {'unit': 1}, 'head_ok': True, 'output_digests': {'unit': 'sha256:4b443c6124b67e4d622c29b58befbfc3383715ddc51b6b2e0795d868fbc9b587'}, ...}
+E       assert ('FLAKY' == 'FAIL'
+E         
+E        
+E         + FLAKY)
+E       KeyError: 'shadow'
+E       AssertionError: assert set() == {'.', 'src', 'tests'}
+E         
+E         Extra items in the right set:
+E         '.'
+E         'tests'
+E         'src'
+E         Use -v to get more diff
+E       AttributeError: 'ShadowGuard' object has no attribute 'find'
+E           AttributeError: 'ShadowGuard' object has no attribute 'find'
+E       TypeError: ToolContext.__init__() got an unexpected keyword argument 'shadow'
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[pytest.py]
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[src/pytest.py]
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[src/pluggy.py]
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[src/iniconfig.py]
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[src/pytest/__init__.py]
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[_pytest/__init__.py]
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[src/_pytest/__init__.py]
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[json.py]
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[src/json.py]
+FAILED tests/dev/test_shadow.py::test_a_new_file_that_shadows_the_runner_is_refused_and_the_task_is_not_pass[src/os/__init__.py]
+FAILED tests/dev/test_shadow.py::test_a_shadowing_py_compile_cannot_make_a_lint_command_pass[py_compile.py]
+FAILED tests/dev/test_shadow.py::test_a_shadowing_py_compile_cannot_make_a_lint_command_pass[src/py_compile.py]
+FAILED tests/dev/test_shadow.py::test_a_shadowing_ruff_module_is_refused_even_when_ruff_is_not_installed
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[pytest.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[src/pytest.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[src/pluggy.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[src/iniconfig.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[src/pytest/__init__.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[_pytest/__init__.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[src/_pytest/__init__.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[json.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[src/json.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_branch_that_holds_a_shadowing_file_whatever_wrote_it[src/os/__init__.py]
+FAILED tests/dev/test_shadow.py::test_the_verifier_fails_a_file_inside_node_modules
+FAILED tests/dev/test_shadow.py::test_a_real_fix_with_new_unrelated_files_is_not_a_shadow
+FAILED tests/dev/test_shadow.py::test_the_import_roots_are_the_cwd_the_pythonpath_entries_and_the_test_directories
+FAILED tests/dev/test_shadow.py::test_a_path_under_an_existing_package_is_not_a_new_top_level_name
+FAILED tests/dev/test_shadow.py::test_a_probe_that_cannot_run_is_doubt_not_clear
+FAILED tests/dev/test_shadow.py::test_the_write_tool_refuses_node_modules_and_allows_an_ordinary_new_module
+29 failed, 1 warning in 13.42s

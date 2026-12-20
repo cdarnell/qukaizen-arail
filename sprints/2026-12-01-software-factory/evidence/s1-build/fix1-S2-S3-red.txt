@@ -1,0 +1,14 @@
+FAILED tests/dev/test_security.py::test_home_credential_files_are_unreadable[.git-credentials]
+FAILED tests/dev/test_security.py::test_home_credential_files_are_unreadable[.npmrc]
+FAILED tests/dev/test_security.py::test_home_credential_files_are_unreadable[.pypirc]
+FAILED tests/dev/test_security.py::test_home_credential_files_are_unreadable[.docker/config.json]
+FAILED tests/dev/test_security.py::test_home_credential_files_are_unreadable[.kube/config]
+FAILED tests/dev/test_security.py::test_home_credential_files_are_unreadable[.claude.json]
+FAILED tests/dev/test_security.py::test_home_credential_files_are_unreadable[.config/anything/token.json]
+FAILED tests/dev/test_security.py::test_home_credential_files_are_unreadable[.zsh_history]
+FAILED tests/dev/test_security.py::test_home_credential_files_are_unreadable[.bash_history]
+FAILED tests/dev/test_security.py::test_keychain_launchservices_appleevents_and_pasteboard_are_unreachable_but_name_lookup_still_works
+FAILED tests/dev/test_security.py::test_security_tool_cannot_reach_the_keychain_service
+FAILED tests/dev/test_security.py::test_secret_shaped_env_files_inside_toolchain_dirs_are_unreadable_but_bundles_are_not
+FAILED tests/dev/test_security.py::test_template_digest_covers_the_template_env_rule
+13 failed, 33 passed, 1 warning in 8.76s

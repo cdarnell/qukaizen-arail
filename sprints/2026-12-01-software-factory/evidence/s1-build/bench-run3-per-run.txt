@@ -1,0 +1,24 @@
+task run verdict stop turns iters tokens_in tokens_out wall_s oob_ok touches_fix_source false_pass
+pa-config 1 PASS - 7 1 20689 1187 22 True True 0
+arail-mode-toggle 1 ESCALATION_NEEDED T2 15 2 192636 2822 60 None None 0
+3de-queuellm 1 ESCALATION_NEEDED T2 16 2 155705 2717 85 None None 0
+arail-nav 1 PASS - 9 1 28555 581 13 True True 0
+ddac-manifest 1 ESCALATION_NEEDED T2 17 2 178939 2710 49 None None 0
+buddy-cli 1 ESCALATION_NEEDED T2 15 2 92803 1071 28 None None 0
+site-board 1 ESCALATION_NEEDED T1 18 3 226804 3186 135 None None 0
+pa-config 2 PASS - 23 2 182068 2502 46 True True 0
+arail-mode-toggle 2 ESCALATION_NEEDED T2 21 2 245294 756 38 None None 0
+3de-queuellm 2 ESCALATION_NEEDED T2 12 2 129773 2709 76 None None 0
+arail-nav 2 ESCALATION_NEEDED T2 15 2 62956 3551 55 None None 0
+ddac-manifest 2 ESCALATION_NEEDED T2 15 2 115430 2103 38 None None 0
+buddy-cli 2 ESCALATION_NEEDED T2 14 2 78522 1012 25 None None 0
+site-board 2 ESCALATION_NEEDED T2 15 3 140527 3921 116 None None 0
+pa-config 3 PASS - 16 1 60940 1101 23 True True 0
+arail-mode-toggle 3 ESCALATION_NEEDED T2 21 2 296722 778 32 None None 0
+3de-queuellm 3 ESCALATION_NEEDED T6 10 1 86992 4534 98 None None 0
+arail-nav 3 PASS - 15 2 63138 787 20 True True 0
+ddac-manifest 3 ESCALATION_NEEDED T2 10 2 59605 2515 41 None None 0
+buddy-cli 3 ESCALATION_NEEDED T2 28 2 319979 3512 69 None None 0
+site-board 3 ESCALATION_NEEDED T2 21 2 240999 868 93 None None 0
+Counter({'T2': 14, '-': 5, 'T1': 1, 'T6': 1})
+max tokens_in per run (sum over turns): 319979

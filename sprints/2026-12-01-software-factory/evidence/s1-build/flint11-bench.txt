@@ -1,0 +1,2 @@
+not run: the stored probe found flint-1.1:40b-a2b-q4_K_M unusable for tool calls (native and text both missed 20 of 20)
+exit 5

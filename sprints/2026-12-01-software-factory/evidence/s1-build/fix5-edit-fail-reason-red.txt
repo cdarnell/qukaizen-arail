@@ -1,0 +1,26 @@
+   5     def test_a_failed_edit_puts_its_reason_code_on_the_ledger_line(tmp_path, call, code):
+   1     def test_an_iteration_with_no_failed_edit_says_none_and_the_last_failure_wins(tmp_path):
+   1 8 failed, 30 deselected, 1 warning in 9.50s
+   5 >       assert lines[0]["edit_fail_reason"] == code and lines[0]["tools"]["edit_failed"] == 1
+   1 E       AttributeError: module 'arail.dev.tools' has no attribute 'edit_fail_code'
+   7 E       KeyError: 'edit_fail_reason'
+   1 FAILED tests/dev/test_round5_floor.py::test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call0-no_match]
+   1 FAILED tests/dev/test_round5_floor.py::test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call1-stale_version]
+   1 FAILED tests/dev/test_round5_floor.py::test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call2-protected]
+   1 FAILED tests/dev/test_round5_floor.py::test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call3-exists]
+   1 FAILED tests/dev/test_round5_floor.py::test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call4-outside_worktree]
+   1 FAILED tests/dev/test_round5_floor.py::test_an_iteration_with_no_failed_edit_says_none_and_the_last_failure_wins
+   1 FAILED tests/dev/test_round5_floor.py::test_an_unknown_reason_is_recorded_as_other_never_as_free_text
+   1 FAILED tests/dev/test_round5_floor.py::test_the_legend_explains_the_reason_codes
+   1 _ test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call1-stale_version] _
+   1 _ test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call2-protected] __
+   1 _ test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call4-outside_worktree] _
+   1 __ test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call0-no_match] __
+   1 __ test_an_iteration_with_no_failed_edit_says_none_and_the_last_failure_wins ___
+   1 ___ test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call3-exists] ___
+   1 tests/dev/test_round5_floor.py::test_a_failed_edit_puts_its_reason_code_on_the_ledger_line[call0-no_match]
+   1 tmp_path = PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-180/test_a_failed_edit_puts_its_re0')
+   1 tmp_path = PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-180/test_a_failed_edit_puts_its_re1')
+   1 tmp_path = PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-180/test_a_failed_edit_puts_its_re2')
+   1 tmp_path = PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-180/test_a_failed_edit_puts_its_re3')
+   1 tmp_path = PosixPath('/private/var/folders/7l/ck1v2j5546g7kz0cngmrpkgw0000gn/T/pytest-of-netsushi/pytest-180/test_a_failed_edit_puts_its_re4')
