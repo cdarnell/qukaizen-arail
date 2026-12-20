@@ -6,6 +6,40 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (QueueLLM's Python module is `queuellm_api` from 1.2.0; `aerollm_api` is the fallback)
+
+- **ARAIL now imports `queuellm_api` and falls back to `aerollm_api`.**
+  From QueueLLM 1.2.0 the wheel is published only as `queuellm-api`
+  (`import queuellm_api`). `aerollm-api` stays on the private index at 1.0.0
+  and gets no new releases (qukaizen-queuellm CHANGELOG `[1.2.0]`). Every
+  import goes through one new module, `src/arail/deep_module.py`:
+  - It prefers `queuellm_api` and uses `aerollm_api` only when
+    `queuellm_api` is absent, so a lab that has only 1.0.0 keeps working
+    with no action.
+  - It never imports both in one process, and never hides a broken
+    `queuellm_api` behind the old module.
+  - `ARAIL_DEEP_MODULE=queuellm_api|aerollm_api` forces one, for rollback.
+  - A grep test (`tests/test_deep_module.py`) keeps it the only import site.
+- **`./arailctl deep update` installs `queuellm-api>=1.2,<2.0`.** That is
+  the new `queuellm` pin in `[tool.arail.package-sources]`. The `aerollm`
+  key stays for older readers. The existing `aerollm-api` 1.0.0 is left in
+  place, so the override can still select it. `setup.sh`'s stale
+  `aerollm-api>=0.1,<0.2` fallback is gone.
+- **`deep status` names the module that loaded,** and on an `also:` line
+  any other one that is installed. The new binary shows "never tested",
+  because the verdict is kept per binary sha256. Run `./arailctl deep probe`
+  after upgrading.
+- **Unchanged until the bundle is re-cut from 1.2.0:** `deep install` (the
+  bundled binary) and `deep rebuild` (the pre-rename crate) still install
+  `aerollm_api` 1.0.0. If `queuellm_api` is already installed, they now
+  refuse to copy an `aerollm_api` that would never load.
+- **Still frozen:** the backend id `aerollm`, the registry id
+  `tier1-aerollm`, `AeroLLMBackend`, the `AEROLLM_*` / `AERO_*` env vars,
+  the script, folder and marker-file names, and every JSON key and schema
+  id. Values that report what loaded (`module`) now say `queuellm_api`
+  when that is what loaded. See
+  `sprints/2026-12-17-queuellm-api-rename/`.
+
 ### Changed (Chat tab — two-slot model selection replaces five overlapping pickers)
 
 - **The Chat tab now shows exactly two model chips: Resident and Deep.**

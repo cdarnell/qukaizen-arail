@@ -23,15 +23,21 @@ NUCLEUS_SRC = Path(__file__).resolve().parents[2] / "src" / "arail" / "nucleus"
 def test_frozen_constants():
     assert rn.USER_RUNTIME == "queuellm"
     assert rn.BACKEND_ID == "aerollm"
-    assert rn.PY_MODULE == "aerollm_api"
     assert rn.REGISTRY_ID == "tier1-aerollm"
+
+
+def test_py_module_is_the_renamed_module_with_the_legacy_fallback():
+    # queuellm-api-rename R1: the module name was lifted out of the freeze. The preferred
+    # name is queuellm_api; the loader (arail.deep_module) falls back to aerollm_api.
+    assert rn.PY_MODULE == "queuellm_api"
+    assert rn.PY_MODULES == ("queuellm_api", "aerollm_api")
 
 
 def test_resolve_queuellm():
     binding = rn.resolve_user_runtime("queuellm")
     assert binding.user_name == "queuellm"
     assert binding.backend_id == "aerollm"
-    assert binding.py_module == "aerollm_api"
+    assert binding.py_module == "queuellm_api"
     assert binding.registry_id == "tier1-aerollm"
 
 
@@ -78,11 +84,21 @@ def test_runtime_provenance_shape_when_module_file_missing():
     prov = rn.runtime_provenance(_FakeModule())
     assert prov["runtime"] == "queuellm"
     assert prov["backend_id"] == "aerollm"
-    assert prov["module"] == "aerollm_api"
+    assert prov["module"] == "queuellm_api"     # no __name__ on the fake: the preferred name (R4)
     assert prov["module_version"] == "0.1.0-rc.2"
     assert prov["so_sha256"] is None
     assert prov["source"] == "unknown"
     assert prov["features"] == "unknown"
+
+
+def test_runtime_provenance_module_is_the_name_it_was_loaded_under():
+    """R4: the key is frozen, the value says what loaded (a lab still on the pre-rename module)."""
+    import types
+    mod = types.ModuleType("aerollm_api")
+    mod.__version__ = "1.0.0"
+    assert rn.runtime_provenance(mod)["module"] == "aerollm_api"
+    mod2 = types.ModuleType("queuellm_api")
+    assert rn.runtime_provenance(mod2)["module"] == "queuellm_api"
 
 
 def test_runtime_provenance_features_passthrough():

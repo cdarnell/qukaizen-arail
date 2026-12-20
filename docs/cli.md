@@ -35,7 +35,7 @@ renumbered or reused for a different meaning (`sprints/2026-07-29-elite-cli/ARCH
 | `2` | Usage error — bad flag, missing flag value, invalid slug, ambiguous non-interactive target, unknown `--json` value, `install daemon` (typo) | every verb with flags |
 | `3` | **Degraded** — partially up, a phase refused/failed but the lab is still usable, `--check` pending changes | `status`, `doctor`, `install`, `update` |
 | `4` | **Nothing running** | `status` only |
-| `5` | **Not run** — the operation could not start, and nothing was recorded (`deep probe`: `aerollm_api` is not importable by that interpreter, the model dir is missing, another probe is running, the probe lock cannot be taken at all (`flock` fails: the folder's filesystem has no lock support, or `probe.lock` is not a regular file), there is not enough available memory for a second copy and `--force` was not given, the lab has no `.venv` yet because `./arailctl setup` has not run (`arailctl` itself says so on stderr and prints no JSON; every other `deep` op exits `1` in that case), the interpreter cannot run the probe (a `PYTHON` without arail, or a path that is not an executable file: `arailctl` says so on stderr), the binary could not be identified, or the verdict folder is a symbolic link or belongs to another user; also a bug in the probe itself) | `deep probe` only |
+| `5` | **Not run** — the operation could not start, and nothing was recorded (`deep probe`: neither `queuellm_api` nor `aerollm_api` is importable by that interpreter, the model dir is missing, another probe is running, the probe lock cannot be taken at all (`flock` fails: the folder's filesystem has no lock support, or `probe.lock` is not a regular file), there is not enough available memory for a second copy and `--force` was not given, the lab has no `.venv` yet because `./arailctl setup` has not run (`arailctl` itself says so on stderr and prints no JSON; every other `deep` op exits `1` in that case), the interpreter cannot run the probe (a `PYTHON` without arail, or a path that is not an executable file: `arailctl` says so on stderr), the binary could not be identified, or the verdict folder is a symbolic link or belongs to another user; also a bug in the probe itself) | `deep probe` only |
 | `130` / `143` | Killed by SIGINT / SIGTERM | `start --world <slug>` (foreground instance/root path); `deep probe` exits `130` on SIGINT, stops its child and records nothing |
 
 `stop` deliberately always exits `0` when there was nothing to stop — a
@@ -400,14 +400,14 @@ QueueLLM 2nd-inference control: `install` (bundled prebuilt binary) |
 Three install channels. Each op runs one channel directly: `deep install`
 runs `scripts/build-aerollm.sh bundle`, `deep rebuild` runs `build`, and
 `deep update` runs `update`. `setup.sh` (at tier `maximus`, on Apple
-Silicon, when `aerollm_api` is not already importable) runs
-`scripts/build-aerollm.sh auto` instead, which chooses:
+Silicon, when no QueueLLM module imports yet: `queuellm_api`, else
+`aerollm_api`) runs `scripts/build-aerollm.sh auto` instead, which chooses:
 
 | Channel | Op | Requires | Who it's for |
 |---|---|---|---|
 | BUNDLED | `deep install` | network to `github.com` (or a local tarball via `AEROLLM_BUNDLE_FILE`) | outside users — no source repo, no credentials |
 | DEV | `deep rebuild` | a pre-rename QueueLLM checkout (it has `crates/aerollm-api`) at `$ARAIL_AEROLLM_REPO`, default `~/ProJects/qukaizen-queuellm` | maintainers with local QueueLLM changes |
-| RELEASE | `deep update` | `pypi.qukaizen.com` index credentials | maintainers on the private index |
+| RELEASE | `deep update` | `pypi.qukaizen.com` index credentials; installs `queuellm-api>=1.2,<2.0` (the `queuellm` pin in `[tool.arail.package-sources]`) | maintainers on the private index |
 
 With `AEROLLM_CHANNEL` unset, `auto` looks at `$ARAIL_AEROLLM_REPO` first:
 
@@ -440,10 +440,35 @@ ops `deep install`, `deep rebuild` and `deep update` do not read it.
 | `AEROLLM_BUNDLE_FILE` | unset | use a local tarball instead of downloading — the offline / airgapped install path |
 | `AEROLLM_BUNDLE_SHA256` | read from `pyproject.toml [tool.arail.package-sources] aerollm_bundle_sha256` — a genuine out-of-band pin, independent of the download — on both routes: `./arailctl setup` forwards it, and standalone `./arailctl deep install` reads pyproject itself when the env var is unset. An explicit env value always wins. Only if pyproject can't be read at all does it fall back to the same-origin `.sha256` sidecar | pin/override the expected **tarball** digest |
 
+**Which module ARAIL imports.** From QueueLLM 1.2.0 the wheel is
+`queuellm-api` and the module is `queuellm_api`. The pre-rename
+`aerollm-api` / `aerollm_api` stays at 1.0.0 and gets no new releases.
+`src/arail/deep_module.py` is the one place ARAIL imports either:
+
+- It imports `queuellm_api` when that is installed, and `aerollm_api` only
+  when `queuellm_api` is absent, so a lab that has only 1.0.0 keeps working.
+- If `queuellm_api` is installed but fails to import, that error is shown.
+  ARAIL does not silently switch to `aerollm_api`.
+- A process never loads both. Whichever one a process imported first stays
+  the answer for that process.
+- `ARAIL_DEEP_MODULE=queuellm_api|aerollm_api` forces one of them, for
+  example to roll back. Any other value is an error.
+
+`deep update` installs `queuellm-api` next to an existing `aerollm-api`
+1.0.0 and leaves the old one in place, so `ARAIL_DEEP_MODULE=aerollm_api`
+still works after the upgrade. `deep install` (the bundled binary) and
+`deep rebuild` (the pre-rename crate) still install `aerollm_api` 1.0.0
+until the bundle is re-cut from 1.2.0
+(`sprints/2026-12-17-queuellm-api-rename`). If `queuellm_api` is already
+installed, they refuse to copy an `aerollm_api` that would never load. A new
+binary starts "never tested", because the verdict is kept per sha256, so
+run `./arailctl deep probe` after any upgrade. `deep status` names the
+module that loads, and on an `also:` line any other one that is installed.
+
 `./arailctl deep status` reports what is at `$ARAIL_AEROLLM_REPO` on a
 `crate:` line (the pre-rename crate, which `deep rebuild` can build; the
 renamed crate or neither crate, which it cannot; or no checkout), and, on its
-`channel:` line, how the binary that `import aerollm_api` loads got there.
+`channel:` line, how the binary that the QueueLLM import loads got there.
 It says so only when it can prove it, by the sha256 of the loaded file; it
 never guesses from what is on disk:
 

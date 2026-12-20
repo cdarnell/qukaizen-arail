@@ -24,13 +24,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from arail import deep_module as _deep_module
 from arail.nucleus.errors import DomainConfigError
 
 # ── frozen surface — never rename these values, only this module may spell them ──
 USER_RUNTIME = "queuellm"
 BACKEND_ID = "aerollm"
-PY_MODULE = "aerollm_api"
 REGISTRY_ID = "tier1-aerollm"
+# The Python module is no longer frozen (sprints/2026-12-17-queuellm-api-rename, R1):
+# QueueLLM 1.2.0+ ships `queuellm_api`; `aerollm_api` (1.0.0) is the loader's fallback.
+# PY_MODULE is the preferred name; which one a process actually loaded is the
+# loaded module's __name__. arail.deep_module is the one import site.
+PY_MODULE = _deep_module.QUEUELLM_MODULE
+PY_MODULES = _deep_module.MODULE_NAMES
+
+
+def load_runtime_module():
+    """Import QueueLLM's module: queuellm_api, else aerollm_api (``ImportError`` if neither)."""
+    return _deep_module.load()
 
 _KNOWN_USER_RUNTIMES = ("queuellm", "ollama", "airllm")
 
@@ -150,7 +161,8 @@ def runtime_provenance(module, *, features: Optional[list] = None) -> dict:
     return {
         "runtime": USER_RUNTIME,
         "backend_id": BACKEND_ID,
-        "module": PY_MODULE,
+        # the name it was loaded under (R4: keys frozen, values say what loaded)
+        "module": getattr(module, "__name__", None) or PY_MODULE,
         "module_version": getattr(module, "__version__", None),
         "so_sha256": so_sha256,
         "bundle_tag": bundle_tag,

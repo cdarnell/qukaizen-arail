@@ -442,7 +442,9 @@ def test_qa_guard_deep_status_runs_under_the_system_python_before_setup(tmp_path
     r = subprocess.run(["/usr/bin/python3", "-m", "arail.deep_verdict", "status"], env=e, capture_output=True,
                        text=True, timeout=60)
     assert r.returncode == 0, r.stderr
-    assert "aerollm_api is not importable by" in r.stdout and "run: ./arailctl deep install" in r.stdout
+    # queuellm-api-rename: the line names both module names the loader tries.
+    assert ("QueueLLM's module (queuellm_api, else aerollm_api) is not importable by" in r.stdout
+            and "run: ./arailctl deep install" in r.stdout)
 
 
 # ── QA-12: the supervisor holds a whole stderr line in memory, however long ─────────────────────────

@@ -9079,9 +9079,10 @@ def _resolve_default_deep_backend() -> str | None:
     # Lazy import — `platform` is not at module top level in this file
     # (other call sites use the same function-local import pattern).
     import platform
+    from arail import deep_module
     if platform.machine() == "arm64":
         try:
-            import aerollm_api  # type: ignore  # noqa: F401
+            deep_module.load()      # queuellm_api, else aerollm_api
             return "aerollm"
         except ImportError:
             # arm64 without aerollm — AirLLM causes Metal timeouts; return None.
@@ -9089,7 +9090,7 @@ def _resolve_default_deep_backend() -> str | None:
 
     # Non-arm64 paths.
     try:
-        import aerollm_api  # type: ignore  # noqa: F401
+        deep_module.load()
         return "aerollm"
     except ImportError:
         pass
@@ -10492,9 +10493,10 @@ def _is_aerollm_installed() -> bool:
     the legacy bare-`aerollm` name was retired pre-1.0 but the spec
     check here lagged behind, which made deep.installed report False
     even when inference worked, breaking the chat tab's auto-open
-    eligibility check."""
-    import importlib.util
-    return importlib.util.find_spec("aerollm_api") is not None
+    eligibility check. Since 1.2.0 the module is `queuellm_api`, with
+    `aerollm_api` as the fallback; arail.deep_module checks both."""
+    from arail import deep_module
+    return deep_module.is_available()
 
 
 def _aerollm_model_ready(model_name: str) -> bool:
