@@ -1,10 +1,12 @@
-# ARCHITECTURE — queuellm-api-rename (plan phase, DRAFT)
+# ARCHITECTURE — queuellm-api-rename (plan phase, APPROVED)
 
 **Sprint:** `sprints/2026-12-17-queuellm-api-rename/`
 **Base:** origin/main `02fc621`
-**Status:** draft. §3's rulings are open. Sections marked *(depends on Rn)*
-change with the ruling. Nothing in `src/`, `scripts/`, `tests/` or
-`pyproject.toml` changes until the maintainer approves this plan.
+**Status:** approved by the maintainer 2026-12-20. Rulings R1–R4 were each
+taken as option **a** (the recommendation), and §3 records them. §4 is
+the design to build. The rejected options stay in §3 for the record.
+Build opens with spike S1 (§7), whose result can send §4.4/§4.5 back to the
+maintainer.
 
 ---
 
@@ -103,9 +105,11 @@ specifier. The fallback belongs in the loader, at import time. The install pin
 names only `queuellm-api`. An existing `aerollm-api` 1.0.0 install is left in
 place by pip (different distribution) and keeps working through the loader.
 
-## 3. Rulings the maintainer must make
+## 3. Maintainer rulings (recorded 2026-12-20)
 
 ### R1 — Lift the "never rename" freeze?
+
+**Ruling (2026-12-20): a.** Lifted for the module and distribution name only.
 
 The freeze is stated in three places: `deep_verdict.py:54` ("frozen surface:
 never rename"), `runtime_names.py:29`, and ARAIL `CLAUDE.md` § Naming (lines
@@ -119,6 +123,9 @@ never rename"), `runtime_names.py:29`, and ARAIL `CLAUDE.md` § Naming (lines
 
 ### R2 — Cut a new Release bundle from QueueLLM 1.2.0? *(gated on S1)*
 
+**Ruling (2026-12-20): a.** Cut a new bundle under the proposed ARAIL tag
+`v1.2.0`. The asset name stays `aerollm-api-<tag>-macos-arm64.tar.gz` (R4-a).
+
 | Option | What changes | Trade-off |
 |---|---|---|
 | **a. Yes (recommended)** | Next ARAIL release tag (proposed `v1.2.0`; the tag is ARAIL's, not QueueLLM's, so it is the maintainer's to name), built from the qukaizen-queuellm commit the 1.2.0 wheel was built from. New tarball sha256 pin; BUNDLE.json and root NOTICE refreshed (the deferred "A4") | `deep install` is the outside-user default (`setup.sh:665`). Without a new bundle, outside users stay on 1.0.0 indefinitely. Costs a maintainer build + upload + post-publish E2E |
@@ -131,6 +138,8 @@ checkouts still fetch `v1.1.0`'s old name. But it is churn. Recommend keeping
 it (R4-a).
 
 ### R3 — Source channel (`./arailctl deep rebuild`)
+
+**Ruling (2026-12-20): a.** Build `crates/queuellm-api`; refuse the pre-rename crate.
 
 Today it builds only `crates/aerollm-api` and refuses `crates/queuellm-api`
 (`build-aerollm.sh:55-56,155-163`). That refusal means QueueLLM `main` cannot
@@ -147,12 +156,15 @@ crate with the same command.
 
 ### R4 — Which machine-data names stay frozen?
 
+**Ruling (2026-12-20): a.** Keys, schema ids and file/dir/asset names stay
+frozen. Values report what was actually loaded.
+
 | Option | What changes | Trade-off |
 |---|---|---|
 | **a. Keys, schema ids and file/dir names frozen; values tell the truth (recommended)** | Table §4.6. A field whose value names *what was loaded* (`verdict.json` `module`, DNA-card provenance `module`, `deep status` text) reports `queuellm_api` when that is what loaded | Archived runs and old markers still parse. Readers see the real module |
 | b. Also rename marker files and asset names, with dual-read | `queuellm_api.bundle.json` / `.build.json` written; readers accept both | Cleaner names, but two code paths for every marker read, and old-marker tests to keep |
 
-## 4. Design *(assumes the recommended rulings; deltas noted per ruling)*
+## 4. Design *(per rulings R1–R4 = a)*
 
 ### 4.1 One loader, outside `arail.nucleus`
 
@@ -163,8 +175,8 @@ module level because `build-aerollm.sh` runs `python -m arail.deep_verdict`
 under whatever interpreter it is given. Making core modules import the Model
 Forge package inverts the layering.
 
-**Proposal:** a new stdlib-only module, `src/arail/deep_module.py` (name open
-to the maintainer). It owns the names and the loader:
+**Decision (approved 2026-12-20):** a new stdlib-only module,
+`src/arail/deep_module.py`. It owns the names and the loader:
 
 ```python
 MODULE_NAMES = ("queuellm_api", "aerollm_api")          # preference order
