@@ -268,10 +268,16 @@ def test_h11_no_overlay_for_a_non_aerollm_entry(env):
 
 def test_h11_a_wheel_less_lab_gets_todays_probe_and_the_corrected_hint(env, monkeypatch):
     import importlib.util as ilu
+    import sys
     monkeypatch.setattr(ilu, "find_spec", lambda name, *a, **k: None if name == "aerollm_api" else None)
+    # queuellm-api-rename: arail.deep_module counts an already-loaded module as present (it is), so a
+    # wheel-less lab also has none loaded; env's identity() imported the fake one.
+    for name in [n for n in sys.modules if n.split(".")[0] in ("aerollm_api", "queuellm_api")]:
+        monkeypatch.delitem(sys.modules, name)
     st = health._probe_aerollm(env.tier1)
     assert st.status == "unhealthy"
-    assert st.detail == "aerollm_api wheel not installed (./arailctl deep install)"
+    # queuellm-api-rename: the detail names both module names the loader tries.
+    assert st.detail == "QueueLLM wheel not installed (queuellm_api or aerollm_api) (./arailctl deep install)"
     assert "deep rebuild" not in st.detail
 
 

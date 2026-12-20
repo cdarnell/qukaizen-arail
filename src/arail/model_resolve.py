@@ -282,11 +282,11 @@ def _scan_models_dir() -> List[Dict[str, Any]]:
 def _deep_slot_available() -> Optional[str]:
     """None when slot B can exist at all, else the honest reason."""
     try:
-        import importlib.util
+        from arail import deep_module
         from arail import tier as _tier
         if not _tier.is_maximus():
             return "deep model needs maximus"
-        if importlib.util.find_spec("aerollm_api") is None:
+        if not deep_module.is_available():
             return "aerollm runtime is not installed"
     except Exception:  # noqa: BLE001
         return "deep model unavailable"

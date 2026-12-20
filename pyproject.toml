@@ -75,10 +75,10 @@ maximus = [
     # signing is a maximus-only verb; minimalist `verify` prints a plain
     # "install maximus" message instead of importing this.
     "cryptography>=42",
-    # NOTE: AeroLLM (the deep-mode "2nd inference") is intentionally NOT a
-    # hard pip dependency here. `aerollm-api` is a cargo-built native
-    # extension (crates/aerollm-api in the sibling repo), not a wheel on
-    # PyPI — and the self-hosted index does not host it yet. Declaring it
+    # NOTE: QueueLLM (the deep-mode "2nd inference") is intentionally NOT a
+    # hard pip dependency here. `queuellm-api` (formerly `aerollm-api`) is a
+    # cargo-built native extension (crates/queuellm-api in the sibling repo),
+    # macOS-arm64-only, on the private index, not public PyPI. Declaring it
     # here broke `pip install -e .[maximus]` at setup step 3/11 on Apple
     # Silicon ("could not find a version that satisfies aerollm-api").
     # It is installed out-of-band by scripts/build-aerollm.sh, invoked
@@ -256,7 +256,7 @@ coder_cuda   = "Qwen/Qwen2.5-Coder-3B-Instruct"
 coder_cpu    = "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF"
 
 [tool.arail.package-sources]
-# AeroLLM (the deep "2nd inference") is installed by scripts/build-aerollm.sh:
+# QueueLLM (the deep "2nd inference") is installed by scripts/build-aerollm.sh:
 #   • DEV     — if the local sibling repo ($ARAIL_AEROLLM_REPO, default
 #               ~/ProJects/qukaizen-queuellm) is present, it's built from source via cargo
 #               (`./arailctl deep rebuild`) so in-progress changes flow in.
@@ -264,8 +264,16 @@ coder_cpu    = "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF"
 #               index below (`./arailctl deep update`), public PyPI as fallback.
 #               Wheels are macOS-arm64-only (no Linux/CUDA build yet).
 # clone ref (source builds): git+https://github.com/cdarnell/qukaizen-queuellm@main
-# (repo renamed 2026-08-21, was qukaizen-aerollm; old URL still redirects.
-# the "aerollm" key/value below and the dependency pin are unchanged.)
+# (repo renamed 2026-08-21, was qukaizen-aerollm; old URL still redirects.)
+#
+# From QueueLLM 1.2.0 the wheel is published only as `queuellm-api` (import
+# `queuellm_api`); `aerollm-api` stays on the index at 1.0.0 with no new releases
+# (qukaizen-queuellm CHANGELOG [1.2.0], sprints/2026-12-17-queuellm-api-rename).
+# `queuellm` is what `deep update` installs. "aerollm" is the legacy key, read
+# only by an older setup.sh/build-aerollm.sh that doesn't know `queuellm`; a pip
+# requirement cannot say "this, else that", so the fallback for labs that still
+# have only aerollm-api 1.0.0 is at import time (src/arail/deep_module.py).
+queuellm      = "queuellm-api>=1.2,<2.0"
 aerollm       = "aerollm-api>=1.0,<2.0"
 aerollm_index = "https://pypi.qukaizen.com/simple/"
 # BUNDLED — no sibling repo, no index credentials required. A checksummed

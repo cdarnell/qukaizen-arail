@@ -4,7 +4,7 @@
 **Started:** 2026-12-17
 **Product:** arail
 **Branch:** qukaizen/upbeat-clarke-k1z975 (cut from origin/main 02fc621)
-**Status:** PLAN APPROVED 2026-12-20 (rulings R1–R4 taken as recommended). Build not started; it opens with spike S1, and the index-dependent work waits on gate G1.
+**Status:** BUILD loop 1 done 2026-12-20: WP1–WP4, WP7 (partial), WP8. The loader, call sites, pin and Linux tests are in place. Waiting on the maintainer Mac for spike S1, WP5 (source channel) and WP6 (bundle cut, which also needs gate G1). See BUILD_LOG.md.
 
 ## Task
 
@@ -58,7 +58,7 @@ all four recommendations.
 |---|---|---|---|---|---|---|
 | think | visionary | VISION.md | skipped | — | — | — |
 | plan | architect (design) | ARCHITECTURE.md | done | 2026-12-17 | 2026-12-20 | approved by maintainer; R1–R4 = a |
-| build | builder | BUILD_LOG.md | not started | — | — | — |
+| build | builder | BUILD_LOG.md | loop 1 done | 2026-12-20 | — | WP1–WP4, WP7 partial, WP8; S1/WP5/WP6 wait on the Mac (and G1) |
 | review | architect (review) | REVIEW.md | not started | — | — | — |
 | test | qa | TEST_REPORT.md | not started | — | — | — |
 | ship | — | PR (+ Release assets if R2 = yes) | not started | — | — | — |
@@ -78,3 +78,6 @@ all four recommendations.
 | 2026-12-17 | Plan drafted; recommends a stdlib-only loader module outside `arail.nucleus` rather than inside `runtime_names.py` | Core modules (router, portal, registry, `deep_verdict`) should not import the Model Forge package; `runtime_names` re-exports from the loader, so the T-RT-2 grep invariant is unchanged. See ARCHITECTURE.md §4.1. |
 | 2026-12-20 | Maintainer accepted R1–R4 as recommended (all option **a**) and approved the plan | Recorded in this table and in ARCHITECTURE.md §3. With the recommendations, the maintainer also accepted the loader at `src/arail/deep_module.py`, the `ARAIL_DEEP_MODULE` override, and the proposed bundle tag `v1.2.0` |
 | 2026-12-20 | Build starts with spike S1 on the maintainer Mac; WP5/WP6 wait for its result, and T-ACC/WP6 wait for G1 | ARCHITECTURE.md §5, §7. If S1 shows a bare cargo-built `.so` needs a colocated `mlx.metallib`, the plan returns to the maintainer before WP5/WP6 |
+| 2026-12-20 | Maintainer: "start the build phase" for the parts that need neither S1 nor G1 | Loop 1 built WP1–WP4, WP7 (partial) and WP8 in the cloud container (BUILD_LOG.md) |
+| 2026-12-20 | `deep rebuild` hints keep saying "pre-rename checkout" until WP5 lands | They describe today's behaviour; claiming `crates/queuellm-api` before WP5 would be false |
+| 2026-12-20 | Raised to the maintainer, not changed: `queuellm-api` is unregistered on public PyPI while `deep update` keeps `--extra-index-url https://pypi.org/simple/` (dependency confusion) | Outside the approved plan; options in BUILD_LOG.md "Security finding" |

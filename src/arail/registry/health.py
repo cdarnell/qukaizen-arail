@@ -12,7 +12,6 @@ works identically under uvicorn and in tests; startup is never blocked.
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import threading
 import time
@@ -120,10 +119,11 @@ def _probe_ollama_residency(base: str, model_id: str) -> Optional[bool]:
 
 def _probe_aerollm(entry: ModelEntry) -> HealthState:
     now = time.time()
-    if importlib.util.find_spec("aerollm_api") is None:
+    from arail import deep_module
+    if not deep_module.is_available():
         return HealthState(status="unhealthy", checked_at=now,
-                           detail="aerollm_api wheel not installed "
-                                  "(./arailctl deep install)")
+                           detail="QueueLLM wheel not installed (queuellm_api or "
+                                  "aerollm_api) (./arailctl deep install)")
     # A recorded generation failure outranks everything below: residency says
     # the weights are in memory, not that the runtime can answer a second call.
     # Check, the warms and the opt-in loop all come through here, so none of

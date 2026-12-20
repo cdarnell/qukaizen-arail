@@ -175,7 +175,8 @@ def test_q6_not_importable_is_exit_5_and_records_nothing(fake_deep, tmp_path):
     r = subprocess.run([sys.executable, "-m", "arail.deep_probe"], env=env, capture_output=True, text=True,
                        timeout=60)
     assert r.returncode == 5
-    assert "not run   aerollm_api is not importable by" in r.stdout
+    # queuellm-api-rename: the line names both module names the loader tries.
+    assert "not run   QueueLLM's module (queuellm_api, else aerollm_api) is not importable by" in r.stdout
     assert "install QueueLLM first: ./arailctl deep install" in r.stdout
     assert not (dv.state_dir() / "verdict.json").exists()
     r2 = subprocess.run([sys.executable, "-m", "arail.deep_probe", "--json"], env=env, capture_output=True,

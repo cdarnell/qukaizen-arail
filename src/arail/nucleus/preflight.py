@@ -223,13 +223,14 @@ def _default_capability_probes() -> Dict[str, Callable[[], Requirement]]:
 
 
 def _probe_deep_runtime_importable() -> Requirement:
-    from arail.nucleus.runtime_names import PY_MODULE
+    from arail.nucleus import runtime_names
 
     try:
-        __import__(PY_MODULE)
-        return Requirement("deep runtime importable", PY_MODULE, "present", "green")
+        mod = runtime_names.load_runtime_module()
+        return Requirement("deep runtime importable", mod.__name__, "present", "green")
     except ImportError as exc:
-        return Requirement("deep runtime importable", PY_MODULE, "absent", "red", str(exc))
+        return Requirement("deep runtime importable", " or ".join(runtime_names.PY_MODULES),
+                           "absent", "red", str(exc))
 
 
 def _probe_mlx_lm_version() -> Requirement:

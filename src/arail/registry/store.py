@@ -162,10 +162,9 @@ def _aero_capable() -> bool:
     """Tier + wheel: whether the deep slot can exist on this machine at
     all. find_spec (not import) keeps this as cheap as the existing
     health-probe convention (see arail.registry.health's R5 contract)."""
-    import importlib.util as _importlib_util
+    from arail import deep_module
     from arail import tier as _tier
-    return (_tier.is_maximus()
-            and _importlib_util.find_spec("aerollm_api") is not None)
+    return _tier.is_maximus() and deep_module.is_available()
 
 
 def reconcile_from_resolution(reg: ModelRegistry, resolution: Dict[str, Any]) -> bool:

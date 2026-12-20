@@ -1610,24 +1610,17 @@ class AeroLLMBackend(BaseBackend):
         # __new__ may hand back an already-built shared instance; don't reload.
         if getattr(self, "_initialized", False):
             return
-        try:
-            import aerollm_api as _aero_mod  # type: ignore[import-untyped]
-            from aerollm_api import Runtime  # type: ignore[import-untyped]
-        except ImportError as e:
+        # The one import site is arail.deep_module: queuellm_api (1.2.0+),
+        # else aerollm_api (1.0.0), never both in one process. Its errors
+        # already name both modules and the install routes, deep install first.
+        from arail import deep_module
+        _aero_mod = deep_module.load()
+        Runtime = getattr(_aero_mod, "Runtime", None)
+        if Runtime is None:
             raise ImportError(
-                "aerollm_api not installed. Try, in order: "
-                "`./arailctl deep install` (fetches a checksummed prebuilt binary "
-                "from an ARAIL GitHub Release — no source repo or credentials "
-                "needed; this is the route for most people). Maintainer-only "
-                "alternatives: `./arailctl deep rebuild` (build from a sibling "
-                "checkout that still has the pre-rename crates/aerollm-api; it "
-                "refuses a checkout with the renamed crates/queuellm-api — set "
-                "ARAIL_AEROLLM_REPO if the checkout is not at "
-                "~/ProJects/qukaizen-queuellm) or `./arailctl deep update` (pip "
-                "install the published wheel from the private index, needs "
-                "credentials). Do NOT use `maturin develop` — see scripts/setup.sh "
-                "for why."
-            ) from e
+                f"{_aero_mod.__name__} {getattr(_aero_mod, '__version__', '?')} has no Runtime class; "
+                f"this is not a QueueLLM build ARAIL can drive. {deep_module.REMEDY}"
+            )
         # Surface the wheel version for `deep status` / health (best-effort).
         self.api_version = getattr(_aero_mod, "__version__", "unknown")
         # Pin which native binary this process loaded before anything below can

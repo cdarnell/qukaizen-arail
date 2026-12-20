@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# build-aerollm.sh — install ARAIL's 2nd (deep) inference, aerollm_api.
+# build-aerollm.sh — install ARAIL's 2nd (deep) inference, QueueLLM's Python module:
+# queuellm_api (queuellm-api 1.2.0+), with aerollm_api (aerollm-api 1.0.0) as the loader's
+# fallback. arail.deep_module decides which one a process imports.
 #
 # Three install channels:
 #   • DEV (local sibling repo present): build from source via cargo so your
@@ -21,7 +23,7 @@
 #   build              force a local cargo build from $ARAIL_AEROLLM_REPO
 #   update             pip install --upgrade from the index (release channel)
 #   bundle             force the BUNDLED channel (see bundle_install() below)
-#   status             report what import aerollm_api loads, where it came from (only
+#   status             report what the QueueLLM import loads, where it came from (only
 #                       when that can be proven) and what the last deep probe found
 #
 # AEROLLM_CHANNEL=dev|release|bundle forces a channel from any mode.
@@ -29,7 +31,7 @@
 # This script never says QueueLLM is "ready". An import is not a generation test;
 # every install ends with "Generation is not tested yet: run ./arailctl deep probe"
 # (sprints/2026-10-29-arail-deep-honest). Every install is verified by the sha256 of
-# the file `import aerollm_api` actually loads, and a copy the import would never
+# the file the QueueLLM import actually loads, and a copy the import would never
 # load (a package directory or a PYTHONPATH entry wins) is refused before it is made.
 #
 # IMPORTANT: the source build uses `cargo build`, NOT `maturin develop`. maturin
@@ -56,10 +58,11 @@ CRATE_DIR="$AEROLLM_REPO/crates/aerollm-api"          # the pre-rename crate: th
 NEW_CRATE_DIR="$AEROLLM_REPO/crates/queuellm-api"     # the renamed crate: detected, refused, never built
 PY="${PYTHON:-python3}"
 SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Release channel — setup.sh overrides these from pyproject
-# [tool.arail.package-sources] (aerollm = pin, aerollm_index = URL).
+# Release channel — setup.sh forwards these from pyproject [tool.arail.package-sources]
+# (queuellm = pin, aerollm_index = URL); standalone runs read the pin below, after
+# _read_bundle_pin. From QueueLLM 1.2.0 the wheel is queuellm-api (import queuellm_api);
+# aerollm-api stays at 1.0.0 (sprints/2026-12-17-queuellm-api-rename).
 AEROLLM_INDEX_URL="${AEROLLM_INDEX_URL:-https://pypi.qukaizen.com/simple/}"
-AEROLLM_PIP_SPEC="${AEROLLM_PIP_SPEC:-aerollm-api}"
 
 # Bundled channel — tag + sha256 pin come from pyproject
 # [tool.arail.package-sources] (aerollm_bundle_tag / aerollm_bundle_sha256).
@@ -100,6 +103,10 @@ data = tomllib.loads(Path(sys.argv[2]).read_text())
 print(str(data.get("tool", {}).get("arail", {}).get("package-sources", {}).get(sys.argv[1], "")))
 ' "$1" "$_ARAIL_PYPROJECT" 2>/dev/null || true
 }
+# The release pin: `queuellm` first, the legacy `aerollm` key for an older pyproject.
+AEROLLM_PIP_SPEC="${AEROLLM_PIP_SPEC:-$(_read_bundle_pin queuellm)}"
+AEROLLM_PIP_SPEC="${AEROLLM_PIP_SPEC:-$(_read_bundle_pin aerollm)}"
+AEROLLM_PIP_SPEC="${AEROLLM_PIP_SPEC:-queuellm-api>=1.2,<2.0}"
 AEROLLM_BUNDLE_REPO="${AEROLLM_BUNDLE_REPO:-cdarnell/qukaizen-arail}"
 AEROLLM_BUNDLE_TAG="${AEROLLM_BUNDLE_TAG:-$(_read_bundle_pin aerollm_bundle_tag)}"
 AEROLLM_BUNDLE_TAG="${AEROLLM_BUNDLE_TAG:-v1.1.0}"
@@ -125,10 +132,16 @@ require_writable_site_dir() {  # $1 = dir
         exit 1
     fi
 }
-import_ok() { "$PY" -c "import aerollm_api" >/dev/null 2>&1; }
-aerollm_version() {
-    "$PY" -c "import aerollm_api; print(getattr(aerollm_api,'__version__','unknown'))" 2>/dev/null || echo "unknown"
+# arail.deep_module is the one QueueLLM import site: queuellm_api (1.2.0+), else aerollm_api.
+deep_mod_py() {  # $* = arguments for `python -m arail.deep_module`
+    PYTHONPATH="$SCRIPT_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m arail.deep_module "$@"
 }
+import_ok() { deep_mod_py import >/dev/null 2>&1; }
+aerollm_version() {
+    deep_mod_py version 2>/dev/null || echo "unknown"
+}
+# The module a file at $1 would load as: its name up to the first dot (aerollm_api.abi3.so → aerollm_api).
+module_of() { local b; b="$(basename -- "$1")"; printf '%s\n' "${b%%.*}"; }
 
 clone_hint() {
     err "No QueueLLM checkout at ${BOLD}${AEROLLM_REPO}${RST}."
@@ -176,25 +189,32 @@ sha256_of() {  # $1 = file
     fi
 }
 
-# Refuse before any copy if `import aerollm_api` would not load a file at $1.
-check_import_target() {  # $1 = destination <site>/aerollm_api.abi3.so
-    local verdict fields free winner owner
+# Refuse before any copy if the QueueLLM import would not load a file at $1.
+check_import_target() {  # $1 = destination <site>/<module>.abi3.so
+    local verdict fields free winner owner wmod dmod
+    dmod="$(module_of "$1")"
     verdict="$(verdict_py target "$1" 2>/dev/null)" || verdict=""
     if [[ -z "$verdict" ]]; then
-        err "Could not tell what \`import aerollm_api\` loads in ${PY}. Nothing was installed."
+        err "Could not tell what \`import ${dmod}\` loads in ${PY}. Nothing was installed."
         exit 1
     fi
-    # one JSON object in, three tab-separated fields out
-    fields="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]); print("\t".join([str(d.get("free")), str(d.get("winner")), str(d.get("owner"))]))' "$verdict")"
-    IFS=$'\t' read -r free winner owner <<<"$fields"
+    # one JSON object in, four tab-separated fields out
+    fields="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]); print("\t".join([str(d.get("free")), str(d.get("winner")), str(d.get("owner")), str(d.get("module") or "")]))' "$verdict")"
+    IFS=$'\t' read -r free winner owner wmod <<<"$fields"
     if [[ "$free" != "True" ]]; then
-        err "import aerollm_api in ${PY} loads ${winner} (${owner}). A copy at ${1} would never load. Nothing was installed."
-        warn "To use this build, remove that first, for example: ${PY} -m pip uninstall aerollm-api (this changes your venv)."
+        if [[ -n "$wmod" && "$wmod" != "$dmod" ]]; then
+            # A preferred module is installed: ARAIL loads it first, never this copy.
+            err "ARAIL loads ${wmod} before ${dmod}, and ${PY} has ${wmod} at ${winner} (${owner}). A copy at ${1} would never load. Nothing was installed."
+            warn "That ${wmod} is the newer QueueLLM; nothing needs installing. To load ${dmod} instead, set ARAIL_DEEP_MODULE=${dmod}."
+        else
+            err "import ${dmod} in ${PY} loads ${winner} (${owner}). A copy at ${1} would never load. Nothing was installed."
+            warn "To use this build, remove that first, for example: ${PY} -m pip uninstall ${dmod//_/-} (this changes your venv)."
+        fi
         exit 1
     fi
 }
 
-# After an install: the file `import aerollm_api` loads must be the file we put there.
+# After an install: the file the QueueLLM import loads must be the file we put there.
 # $1 = dest, $2 = expected sha256, $3 = backup of the previous file (may be empty/missing),
 # $4 = the install-record marker we wrote (may be empty), $5 = backup of the previous marker.
 # On a mismatch the previous state is put back and the temp backups are removed.
@@ -212,9 +232,9 @@ verify_loaded() {
             if [[ -n "${5:-}" && -f "$5" ]]; then cp -f -- "$5" "$4"; fi
         fi
         if [[ -z "$loaded_sha" ]]; then
-            err "Installed ${1}, but \`import aerollm_api\` fails in ${PY}. Removed the copy."
+            err "Installed ${1}, but \`import $(module_of "$1")\` fails in ${PY}. Removed the copy."
         else
-            err "Installed ${1}, but import aerollm_api loads ${loaded_path} (sha256 ${loaded_sha:0:12}…). Removed the copy."
+            err "Installed ${1}, but import $(module_of "$1") loads ${loaded_path} (sha256 ${loaded_sha:0:12}…). Removed the copy."
         fi
         [[ -n "${3:-}" && -f "$3" ]] && warn "The file that was there before was put back."
         rm -f -- "${3:-}" "${5:-}"
@@ -318,7 +338,7 @@ except Exception:
 }
 
 pip_install() {  # $* = extra pip args (e.g. --upgrade)
-    info "Installing aerollm_api from index ${BOLD}${AEROLLM_INDEX_URL}${RST}…"
+    info "Installing ${AEROLLM_PIP_SPEC} from index ${BOLD}${AEROLLM_INDEX_URL}${RST}…"
     if ! "$PY" -m pip install "$@" \
             --index-url "$AEROLLM_INDEX_URL" \
             --extra-index-url "https://pypi.org/simple/" \
@@ -335,7 +355,7 @@ pip_install() {  # $* = extra pip args (e.g. --upgrade)
     case "$ch" in
         "pip ("*) : ;;
         *)
-            err "pip installed ${AEROLLM_PIP_SPEC}, but import aerollm_api does not load the file pip installed: ${ch:-unknown}."
+            err "pip installed ${AEROLLM_PIP_SPEC}, but the QueueLLM import ($(deep_mod_py find 2>/dev/null || echo none)) does not load the file pip installed: ${ch:-unknown}."
             warn "Nothing here is a QueueLLM you can rely on yet. See ./arailctl deep status."
             exit 1
             ;;
@@ -348,7 +368,7 @@ pip_install() {  # $* = extra pip args (e.g. --upgrade)
 
 verify_or_die() {
     if ! import_ok; then
-        err "Installed the extension but \`import aerollm_api\` still fails."
+        err "Installed the extension but the QueueLLM import still fails: $(deep_mod_py import 2>&1 >/dev/null | tail -n 1)"
         warn "Check that $PY is the same interpreter ARAIL runs (venv mismatch?)."
         exit 1
     fi

@@ -27,9 +27,10 @@ temp file and ``os.replace`` it. Reads are cached by the file's stat and never
 take the lock. A corrupt or wrong-schema file fails closed: "failing", with
 the path and the error in the detail. The next writer moves it aside.
 
-The names below that mention the old product name are the frozen import
-surface, kept in one place on purpose (the pattern of
-``arail.nucleus.runtime_names``).
+Which module to import is not decided here: ``arail.deep_module`` is the one
+import site (``queuellm_api`` from 1.2.0, else ``aerollm_api``; see
+sprints/2026-12-17-queuellm-api-rename). It is stdlib-only too, so the
+module-level rule above still holds.
 """
 from __future__ import annotations
 
@@ -51,9 +52,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-# frozen surface: never rename. `aerollm_api` is what ARAIL imports.
-FROZEN_MODULE = "aerollm_api"
-NATIVE_MODULE_NAMES = ("aerollm_api", "queuellm_api")   # names a native module may load under
+from arail import deep_module  # noqa: E402 - stdlib-only; the one QueueLLM import site
+
+# The pre-rename module name, kept for readers of old verdict records (an entry with no
+# `module` field was written when it was the only name). Imports go through deep_module.
+FROZEN_MODULE = deep_module.LEGACY_MODULE
+NATIVE_MODULE_NAMES = deep_module.MODULE_NAMES          # names a native module may load under
+
+
+# pip distribution names to search, preferred first; both spellings of each.
+_DIST_LOOKUP = tuple(n for m in deep_module.MODULE_NAMES
+                     for n in (deep_module.DIST_NAMES[m], deep_module.DIST_NAMES[m].replace("-", "_")))
+
+
+def module_name() -> str:
+    """The QueueLLM module this process loaded, else the one it would load, else the preferred name."""
+    return deep_module.loaded_name() or deep_module.module_name() or deep_module.QUEUELLM_MODULE
+
+
+def _not_importable(py: str) -> str:
+    return f"QueueLLM's module ({', else '.join(deep_module.MODULE_NAMES)}) is not importable by {py}"
 
 SCHEMA = "arail.deep-verdict/v1"
 MAX_BINARIES = 32
@@ -103,7 +121,7 @@ TEACHING: dict[str, dict[str, str]] = {
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Binary:
-    module: str          # "aerollm_api", the frozen name ARAIL imports
+    module: str          # the module name it loaded under: "queuellm_api" (1.2.0+) or "aerollm_api"
     resolves_to: str     # spec.origin: a package __init__.py or the extension itself
     native_path: str     # the one native extension the import loads
     sha256: str          # 64 hex
@@ -286,7 +304,8 @@ def _scan_loaded() -> tuple[list[str], str]:
 
 
 def _module_version(native_path: str) -> str:
-    top = sys.modules.get(FROZEN_MODULE)
+    loaded = deep_module.loaded_name()
+    top = sys.modules.get(loaded) if loaded else None
     v = getattr(top, "__version__", None) if top is not None else None
     if not v:
         for name, mod in list(sys.modules.items()):
@@ -297,10 +316,11 @@ def _module_version(native_path: str) -> str:
     return str(v) if v else "unknown"
 
 
-def _make_binary(native_path: str, resolves_to: Optional[str], version: str, pinned: bool) -> Binary:
+def _make_binary(native_path: str, resolves_to: Optional[str], version: str, pinned: bool,
+                 module: Optional[str] = None) -> Binary:
     st = os.stat(native_path)
     return Binary(
-        module=FROZEN_MODULE,
+        module=module or module_name(),
         resolves_to=resolves_to or native_path,
         native_path=native_path,
         sha256=_sha256_file(native_path),
@@ -311,22 +331,26 @@ def _make_binary(native_path: str, resolves_to: Optional[str], version: str, pin
     )
 
 
-def _find_spec_safe(name: str = FROZEN_MODULE):
+def _find_spec_safe(name: Optional[str] = None):
+    """The spec of *name*, or (no name) of the module ``deep_module.load()`` would return."""
     try:
+        if name is None:
+            hit = deep_module.find()
+            return hit[1] if hit else None
         return importlib.util.find_spec(name)
     except Exception:  # noqa: BLE001 - ValueError, ImportError, a broken finder
         return None
 
 
 def static_native(spec: Any = None) -> tuple[Optional[str], str]:
-    """The native file ``find_spec`` says the frozen import resolves to, without importing.
+    """The native file ``find_spec`` says the QueueLLM import resolves to, without importing.
 
     ``(path, reason)``. An extension origin is the file. In a package dir, the
     single extension file there is the file. Anything else gives ``(None, why)``.
     """
     spec = spec if spec is not None else _find_spec_safe()
     if spec is None or not getattr(spec, "origin", None):
-        return None, f"{FROZEN_MODULE} is not importable by this interpreter"
+        return None, _not_importable("this interpreter")
     origin = spec.origin
     if origin.endswith(_EXT_SUFFIXES):
         return origin, ""
@@ -351,7 +375,7 @@ def _static_identity() -> Optional[Binary]:
         _P.ident_reason = reason
         return None
     _P.ident_reason = ""
-    return _make_binary(native, spec.origin, "unknown", pinned=False)
+    return _make_binary(native, spec.origin, "unknown", pinned=False, module=deep_module.module_name())
 
 
 def identity(*, import_if_needed: bool = True) -> Optional[Binary]:
@@ -376,13 +400,14 @@ def _identity(import_if_needed: bool) -> Optional[Binary]:
     natives, reason = _scan_loaded()
     if not natives and import_if_needed and _find_spec_safe() is not None:
         try:
-            importlib.import_module(FROZEN_MODULE)
+            deep_module.load()
         except Exception:  # noqa: BLE001 - a failed import is "not identified", not an error here
             pass
         natives, reason = _scan_loaded()
     if len(natives) == 1:
         native = natives[0]
-        top = sys.modules.get(FROZEN_MODULE)
+        loaded = deep_module.loaded_name()
+        top = sys.modules.get(loaded) if loaded else None
         resolves = getattr(top, "__file__", None) if top is not None else None
         b = _make_binary(native, resolves if isinstance(resolves, str) else None,
                          _module_version(native), pinned=True)
@@ -781,7 +806,7 @@ def _entry_for(doc: dict, info: dict) -> dict:
     if not isinstance(e, dict):
         e = {"last_probe": None, "failure": None, "last_pass_at": None}
         doc["binaries"][sha] = e
-    e["module"] = info.get("module") or FROZEN_MODULE
+    e["module"] = info.get("module") or FROZEN_MODULE      # an old record's only possible name
     e["native_path"] = info.get("native_path")
     e["bytes"] = info.get("bytes")
     e["version"] = info.get("version") or "unknown"
@@ -1289,14 +1314,22 @@ def _pip_record(native_path: str, site_dir: Path) -> Optional[dict]:
     try:
         from importlib import metadata
         dist = None
-        for name in ("aerollm-api", "aerollm_api"):
-            found = list(metadata.Distribution.discover(name=name, path=[str(site_dir)]))
-            if found:
-                dist = found[0]
+        rel = os.path.relpath(os.path.realpath(native_path), os.path.realpath(str(site_dir)))
+        candidates = []
+        for name in _DIST_LOOKUP:
+            candidates += list(metadata.Distribution.discover(name=name, path=[str(site_dir)]))
+        # Both dists can be installed side by side (aerollm-api 1.0.0 is left in place on upgrade):
+        # the one whose RECORD lists this very file is the owner; otherwise the first found.
+        for d in candidates:
+            if any(str(f) == rel for f in (d.files or [])):
+                dist = d
                 break
+        if dist is None and candidates:
+            dist = candidates[0]
         if dist is None:
             return None
-        info: dict = {"name": "aerollm-api", "version": dist.version, "editable_url": None, "record_sha256": None}
+        info: dict = {"name": str(dist.metadata["Name"] or "").lower().replace("_", "-") or "unknown",
+                      "version": dist.version, "editable_url": None, "record_sha256": None}
         raw = dist.read_text("direct_url.json")
         if raw:
             try:
@@ -1305,7 +1338,6 @@ def _pip_record(native_path: str, site_dir: Path) -> Optional[dict]:
                     info["editable_url"] = du.get("url")
             except Exception:  # noqa: BLE001 - not JSON, or nested too deeply (RecursionError)
                 pass
-        rel = os.path.relpath(os.path.realpath(native_path), os.path.realpath(str(site_dir)))
         for f in dist.files or []:
             if str(f) == rel and f.hash is not None and f.hash.mode == "sha256":
                 info["record_sha256"] = _record_hash_hex(f.hash.value)
@@ -1361,7 +1393,7 @@ def _owner_of(path: str) -> str:
     real = os.path.realpath(path)
     try:
         from importlib import metadata
-        for name in ("aerollm-api", "aerollm_api"):
+        for name in _DIST_LOOKUP:
             for dist in metadata.Distribution.discover(name=name):
                 for f in dist.files or []:
                     try:
@@ -1387,19 +1419,34 @@ def _owner_of(path: str) -> str:
 
 
 def import_target(dest: str) -> dict:
-    """Would a file copied to *dest* be the one ``import aerollm_api`` loads? Nothing is imported.
+    """Would a file copied to *dest* be the one ``deep_module.load()`` loads? Nothing is imported.
 
-    ``{"free": True}`` when the import finds nothing yet, or already resolves to *dest*;
-    otherwise ``{"free": False, "winner": <path>, "owner": <who put it there>}``: a package
-    directory or another path entry wins, and a copy at *dest* would never load.
+    The module name comes from *dest*'s file name (``queuellm_api.abi3.so`` or
+    ``aerollm_api.abi3.so``). ``{"free": True}`` when that import finds nothing yet, or already
+    resolves to *dest*, and no module ahead of it in the loader's order is installed; otherwise
+    ``{"free": False, "winner": <path>, "owner": <who put it there>}``: a package directory,
+    another path entry, or a preferred module wins, and a copy at *dest* would never load.
     """
-    spec = _find_spec_safe()
+    name = os.path.basename(dest).split(".", 1)[0]
+    if name not in deep_module.MODULE_NAMES:
+        name = deep_module.QUEUELLM_MODULE
+    try:
+        order = deep_module.candidates()
+    except deep_module.DeepModuleError:
+        order = deep_module.MODULE_NAMES
+    ahead = order[:order.index(name)] if name in order else order
+    for other in ahead:
+        o_spec = _find_spec_safe(other)
+        o_origin = getattr(o_spec, "origin", None) if o_spec is not None else None
+        if o_origin:
+            return {"free": False, "winner": o_origin, "owner": _owner_of(o_origin), "module": other}
+    spec = _find_spec_safe(name)
     origin = getattr(spec, "origin", None) if spec is not None else None
     if not origin:
-        return {"free": True, "winner": None, "owner": ""}
+        return {"free": True, "winner": None, "owner": "", "module": name}
     if os.path.realpath(origin) == os.path.realpath(dest):
-        return {"free": True, "winner": origin, "owner": ""}
-    return {"free": False, "winner": origin, "owner": _owner_of(origin)}
+        return {"free": True, "winner": origin, "owner": "", "module": name}
+    return {"free": False, "winner": origin, "owner": _owner_of(origin), "module": name}
 
 
 def _generation_lines(v: Verdict) -> list[str]:
@@ -1447,7 +1494,7 @@ def status_lines(*, site_dir: Optional[Path] = None, quiet_import: bool = True) 
     """The ``import / binary / sha256 / shadowed / channel / generation`` block of ``deep status``.
 
     Four-space indent and a 14-column label, to sit under the build script's own lines.
-    Imports the frozen module (a status check always did), with stdout parked on stderr.
+    Imports QueueLLM's module through deep_module (a status check always did), with stdout parked on stderr.
 
     Every line is run through ``_printable`` here, at the one place the block leaves this module: besides
     error text it carries fields no ``_clip`` touches (the lab and consumer names, timestamps, paths, the
@@ -1463,8 +1510,8 @@ def _status_lines(*, site_dir: Optional[Path], quiet_import: bool) -> list[str]:
     cont = " " * 18
     out: list[str] = []
     py = sys.executable or "python"
-    if FROZEN_MODULE not in sys.modules and _find_spec_safe() is None:
-        out.append(row("import", f"{FROZEN_MODULE} is not importable by {py} — run: ./arailctl deep install "
+    if deep_module.loaded_name() is None and _find_spec_safe() is None:
+        out.append(row("import", f"{_not_importable(py)} — run: ./arailctl deep install "
                                  "(maintainers: deep rebuild needs a pre-rename checkout; "
                                  "deep update needs the private index)"))
         out.append(row("channel", "none"))
@@ -1473,14 +1520,18 @@ def _status_lines(*, site_dir: Optional[Path], quiet_import: bool) -> list[str]:
     with _stdout_to_stderr(quiet_import):
         b = identity(import_if_needed=True)
     if b is None:
-        out.append(row("import", f"{FROZEN_MODULE} -> {_P.ident_reason or 'could not be identified'}"))
+        out.append(row("import", f"{module_name()} -> {_P.ident_reason or 'could not be identified'}"))
         out.append(row("channel", "unknown — the loaded binary could not be identified"))
         out.append(row("generation", "unknown — the loaded binary could not be identified; "
                                      "run ./arailctl deep probe"))
         return out
     kind = ("package" if b.resolves_to.endswith("__init__.py")
             else "extension" if b.resolves_to == b.native_path else "module")
-    out.append(row("import", f"{FROZEN_MODULE} -> {b.resolves_to} ({kind})"))
+    out.append(row("import", f"{b.module} -> {b.resolves_to} ({kind})"))
+    others = [n for n in deep_module.installed() if n != b.module]
+    if others:
+        out.append(row("also", ", ".join(others) + " is installed and not loaded (the loader prefers "
+                       f"{b.module}; ARAIL_DEEP_MODULE selects another)"))
     out.append(row("binary", b.native_path))
     out.append(row("sha256", f"{b.sha256[:12]}… · {b.bytes} bytes · modified {b.mtime[:10]} · version {b.version}"))
     sh = shadowed(b.native_path)
@@ -1535,8 +1586,8 @@ _USAGE = """usage: python -m arail.deep_verdict status
        python -m arail.deep_verdict channel
 
 status    the import / binary / sha256 / shadowed / channel / generation lines of `deep status`
-identity  the binary this interpreter loads for `import aerollm_api`, as JSON (exit 1 if none)
-target    would a file copied to <dest> be the one `import aerollm_api` loads? JSON; imports nothing
+identity  the binary this interpreter loads for QueueLLM (queuellm_api, else aerollm_api), as JSON (exit 1 if none)
+target    would a file copied to <dest> be the one the QueueLLM import loads? JSON; imports nothing
 channel   how the loaded binary got here, only when it can be proven (else `unknown - <reason>`)
 """
 

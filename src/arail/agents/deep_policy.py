@@ -69,7 +69,8 @@ def _bg_pressure_ceiling() -> float:
 
 def _aerollm_importable() -> bool:
     try:
-        import aerollm_api  # type: ignore  # noqa: F401
+        from arail import deep_module
+        deep_module.load()      # queuellm_api, else aerollm_api (one import site)
         return True
     except Exception:  # noqa: BLE001
         return False

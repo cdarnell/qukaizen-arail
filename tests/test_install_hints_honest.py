@@ -16,7 +16,8 @@ REPO = Path(__file__).resolve().parents[1]
 
 def test_setup_sh_no_longer_claims_readiness():
     setup = (REPO / "scripts" / "setup.sh").read_text(encoding="utf-8")
-    assert "aerollm_api already present — generation not tested here; run ./arailctl deep probe." in setup
+    # queuellm-api-rename: the line names whichever module the loader found (queuellm_api or aerollm_api).
+    assert "QueueLLM (${deep_mod}) already present — generation not tested here; run ./arailctl deep probe." in setup
     assert "QueueLLM installed — run ./arailctl deep probe to test generation." in setup
     for gone in ("QueueLLM ready", "QueueLLM is the deep-mode 2nd inference."):
         assert gone not in setup
@@ -142,5 +143,6 @@ def test_setup_failure_message_says_who_can_use_the_maintainer_routes(tmp_path):
 def test_the_wheel_missing_health_detail_points_at_deep_install():
     from arail.registry import health
     src = Path(health.__file__).read_text(encoding="utf-8")
-    assert "aerollm_api wheel not installed " in src and "(./arailctl deep install)" in src
+    # queuellm-api-rename: the wheel is queuellm_api now, aerollm_api the fallback.
+    assert "QueueLLM wheel not installed " in src and "(./arailctl deep install)" in src
     assert "(./arailctl deep rebuild)" not in src
