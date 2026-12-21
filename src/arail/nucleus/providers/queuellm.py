@@ -1,8 +1,9 @@
 """Worker-side provider backed by the deep local runtime (ARCHITECTURE.md
 §4.7 / §4.1 N1).
 
-Imports the frozen extension module name lazily and only via
-``runtime_names.PY_MODULE`` — this file otherwise never spells it (T-RT-2).
+Imports the runtime's extension module lazily and only via
+``runtime_names.load_runtime_module()`` (the renamed module, else the
+pre-rename one; arail.deep_module decides) — this file never spells either (T-RT-2).
 Constructs its own ``Runtime`` directly (F9: the singleton, one-model-per-
 process backend elsewhere in this repo has no model parameter and can't
 serve three different models — teacher, judge, student — in one build), on
@@ -16,7 +17,6 @@ Nucleus sets no environment variables for this runtime; every knob is a
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import tempfile
@@ -62,7 +62,7 @@ class QueueLLMProvider:
         self.model_path = model_path
         self.run_dir = Path(run_dir) if run_dir else None
         self._tokenizer = tokenizer
-        self._module = importlib.import_module(runtime_names.PY_MODULE)
+        self._module = runtime_names.load_runtime_module()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="nucleus-rt")
         kwargs = {}
         if ring_depth is not None:

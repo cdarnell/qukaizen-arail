@@ -115,15 +115,28 @@ def test_u1_identity_top_level_extension_layout(tmp_path, monkeypatch, clean_mod
 
 
 def test_u1_identity_shim_over_queuellm_layout(tmp_path, monkeypatch, clean_modules):
+    # queuellm-api-rename (R1): the module name is no longer frozen. With both names loaded,
+    # arail.deep_module prefers queuellm_api, and the identity records the name it loaded under.
     init = _write(tmp_path / "shim" / "aerollm_api" / "__init__.py", b"from queuellm_api import *\n")
     so = _write(tmp_path / "ext" / "queuellm_api.abi3.so", b"native-C" * 100)
     _register(monkeypatch, "aerollm_api", init, version="1.1.0")
     _register(monkeypatch, "queuellm_api", so)
     b = dv.identity()
     assert b is not None
-    assert b.module == "aerollm_api", "the frozen name is what ARAIL imports, whatever the native is called"
+    assert b.module == "queuellm_api", "the identity names the module ARAIL loaded"
     assert b.native_path == str(so)
-    assert b.resolves_to == str(init)
+    assert b.resolves_to == str(so)
+
+
+def test_u1b_identity_of_the_legacy_shim_alone_keeps_its_name(tmp_path, monkeypatch, clean_modules):
+    """A lab that only has the pre-rename module: the fallback, named as such."""
+    init = _write(tmp_path / "shim" / "aerollm_api" / "__init__.py", b"")
+    so = _write(tmp_path / "shim" / "aerollm_api" / "aerollm_api.abi3.so", b"native-D" * 100)
+    _register(monkeypatch, "aerollm_api", init, version="1.0.0")
+    _register(monkeypatch, "aerollm_api.aerollm_api", so)
+    b = dv.identity()
+    assert b is not None and b.module == "aerollm_api" and b.version == "1.0.0"
+    assert b.native_path == str(so) and b.resolves_to == str(init)
 
 
 def test_u1_zero_native_modules_is_untested_with_a_reason(tmp_path, monkeypatch, clean_modules):

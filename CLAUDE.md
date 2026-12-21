@@ -41,15 +41,20 @@ off it:
   `qkz` is a Rust CLI binary. They're not the same program.
 
 **Naming: QueueLLM, formerly AeroLLM.** The product and the sibling repo are
-QueueLLM. ARAIL's *integration surface* still carries the old name on purpose
-and must not be renamed in passing: the `aerollm-api` package / `aerollm_api`
-module (and this repo's `aerollm = "aerollm-api>=1.0,<2.0"` pin),
+QueueLLM. **The Python module moved** (sprints/2026-12-17-queuellm-api-rename,
+ruling R1): from QueueLLM 1.2.0 the wheel is `queuellm-api` / `import
+queuellm_api`. `aerollm-api` / `aerollm_api` stays at 1.0.0 and is the
+fallback. `src/arail/deep_module.py` is the **only** place either is imported
+or probed (a grep test enforces it), and the pin is
+`queuellm = "queuellm-api>=1.2,<2.0"`. ARAIL's *other* integration names
+still carry the old name on purpose and must not be renamed in passing:
 `AEROLLM_*` / `AERO_*` env vars (they live in users' `.env` files), backend
 id `"aerollm"`, registry id `tier1-aerollm`, `AeroLLMBackend`, the
-`*-aerollm*.sh` scripts, `THIRD-PARTY-LICENSES/aerollm/`, the `aerollm` CLI
-alias, and the `research/aerollm/` origin docs. Renaming those is a
-coordinated release with deprecation aliases (the legacy `min`/`max` tier
-values are the pattern) — its own sprint, not a sweep. See
+`*-aerollm*.sh` scripts, `THIRD-PARTY-LICENSES/aerollm/`, the
+`aerollm_api.{build,bundle}.json` marker names and every JSON key / schema id
+(ruling R4), the `aerollm` CLI alias, and the `research/aerollm/` origin docs.
+Renaming those is a coordinated release with deprecation aliases (the legacy
+`min`/`max` tier values are the pattern) — its own sprint, not a sweep. See
 `~/ProJects/CLAUDE.md` § Naming status for the full picture.
 
 ARAIL is where the user's research **happens** — the lab. QueueLLM is

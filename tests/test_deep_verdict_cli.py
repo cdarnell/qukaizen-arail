@@ -397,7 +397,9 @@ def _site_with(tmp_path, *, package: bool, toplevel: bool, dist: bool):
 
 
 def test_import_target_is_free_when_nothing_is_found_or_the_dest_already_wins(tmp_path, monkeypatch):
-    assert dv.import_target(str(tmp_path / "x" / "aerollm_api.abi3.so")) == {"free": True, "winner": None, "owner": ""}
+    # queuellm-api-rename: the result also names the module the target would load as (`module`).
+    assert dv.import_target(str(tmp_path / "x" / "aerollm_api.abi3.so")) == {
+        "free": True, "winner": None, "owner": "", "module": "aerollm_api"}
     site = _site_with(tmp_path, package=False, toplevel=True, dist=False)
     monkeypatch.syspath_prepend(str(site))
     got = dv.import_target(str(site / "aerollm_api.abi3.so"))

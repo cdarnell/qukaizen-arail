@@ -901,7 +901,6 @@ def probe_pids(root: str) -> list:
 
 
 def row_w0(cfg: dict, res: RowResult) -> None:
-    import importlib.util
     import sysconfig
     repo = Path(cfg["repo"])
     import arail
@@ -914,13 +913,16 @@ def row_w0(cfg: dict, res: RowResult) -> None:
         raise Inconclusive("the scratch .env lacks %s; they are read from the operator's .env "
                            "(ARAIL_WIN_ENV_FROM) and nothing else is copied" % ", ".join(missing))
     res.evidence.append("scratch .env holds only: " + ", ".join(sorted(have)))
-    spec = importlib.util.find_spec("aerollm_api")
+    from arail import deep_module
+    hit = deep_module.find()            # queuellm_api, else aerollm_api; imports nothing
+    mod_name, spec = hit if hit else (None, None)
     if spec is None or not spec.origin:
-        raise Inconclusive("aerollm_api is not importable by %s, so there is no wheel to test" % sys.executable)
+        raise Inconclusive("no QueueLLM module (queuellm_api or aerollm_api) is importable by %s, "
+                           "so there is no wheel to test" % sys.executable)
     from arail import deep_verdict as dv
     native, why = dv.static_native(spec)
-    res.check("aerollm_api resolves, without importing it", bool(native), native or why, "a native file")
-    res.evidence.append("aerollm_api resolves to " + spec.origin)
+    res.check("%s resolves, without importing it" % mod_name, bool(native), native or why, "a native file")
+    res.evidence.append("%s resolves to %s" % (mod_name, spec.origin))
     model_dir = Path(have["ARAIL_MODELS_DIR"]) / have["AEROLLM_MODEL"]
     if not model_dir.is_dir():
         raise Inconclusive("the model folder %s does not exist, so no deep call can run" % model_dir)

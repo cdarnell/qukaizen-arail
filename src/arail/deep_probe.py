@@ -11,7 +11,7 @@ This is the one explicit test that does, and its result is stored per binary in
 
 Two processes, so a crash or a hang cannot take the supervisor with it:
 
-* the SUPERVISOR (this module's ``run``) never imports ``aerollm_api``. It
+* the SUPERVISOR (this module's ``run``) never imports QueueLLM's module. It
   checks the lock, the wheel, the model dir and memory, spawns the child in its
   own process group, reads the child's one-JSON-object-per-line protocol with
   deadlines, kills the group on a timeout, and records the result.
@@ -362,10 +362,10 @@ def _child_main() -> int:
         os._exit(code)                  # skips atexit: its executor shutdown would wait on the runtime
 
     try:
-        import importlib
-        importlib.import_module(dv.FROZEN_MODULE)
+        from arail import deep_module
+        deep_module.load()              # queuellm_api, else aerollm_api: the one import site
     except BaseException as e:  # noqa: BLE001 - a native import can fail in many ways
-        emit("load_failed", error=dv._clip(f"import {dv.FROZEN_MODULE} failed: {dv._err_text(e)}", 300))
+        emit("load_failed", error=dv._clip(f"import {dv.module_name()} failed: {dv._err_text(e)}", 300))
         return finish()
     b = dv.identity(import_if_needed=False)
     if b is None:
@@ -824,12 +824,11 @@ def _execute_locked(opts, nums, say, doc, done, not_run, memory_reader, holders_
                     call_timeout, load_timeout, started_ts, started_at, t_start, prompt_set_sha256, out):
     spec = dv._find_spec_safe()
     if spec is None:
-        return not_run(dv.FROZEN_MODULE + " is not importable by " + py
-                       + " — install QueueLLM first: ./arailctl deep install")
+        return not_run(dv._not_importable(py) + " — install QueueLLM first: ./arailctl deep install")
     native, why = dv.static_native(spec)
     resolves = getattr(spec, "origin", None) or ""
     kind = "package" if resolves.endswith("__init__.py") else "extension"
-    say("import    " + dv.FROZEN_MODULE + " -> " + resolves + " (" + kind + ")")
+    say("import    " + dv.module_name() + " -> " + resolves + " (" + kind + ")")
     say("binary    " + (native if native else "(not known before loading: " + why + ")"))
     shadows = dv.shadowed(native)
     for s in shadows:
