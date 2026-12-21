@@ -460,3 +460,85 @@ the switch.
   `deep install` removes).
 - Per release: revert the PR. The pin and the bundle tag return to `v1.1.0`,
   whose assets are untouched by R2-a (a new tag, not `--clobber`).
+
+## 10. Addendum (2026-12-21): S1 answered by reading the source; ruling R5 needed
+
+The Mac is unreachable from the cloud session, so S1's question was
+answered from the code and from the shipped artifact instead. The answer
+is the plan's "fails on metallib" branch. As §7 says for that branch, the
+WP5/WP6 design comes back to the maintainer before it is built.
+
+### 10.1 Evidence
+
+1. **The shipped v1.1.0 bundle has no metallib.** The asset
+   `aerollm-api-v1.1.0-macos-arm64.tar.gz` was downloaded through the
+   GitHub REST API; its sha256 `57f30364…` matches the pyproject pin. It
+   contains `aerollm_api.abi3.so` (22 MB, Mach-O arm64), `MANIFEST.json`,
+   `LICENSE` and `NOTICE`, and no `mlx.metallib`.
+2. **The binary was built with `pmetal-mlx-sys`, which patches where MLX
+   looks for its kernels.** `strings` on that `.so` shows
+   `PMETAL_METALLIB_PATH`, `/.cache/pmetal/lib/mlx.metallib`,
+   `Failed to load the default metallib`, and a compile-time absolute path
+   inside a temporary build folder on the maintainer's Mac
+   (`/private/tmp/claude-501/…/pmetal-mlx-sys-…/mlx.metallib`).
+3. **The same crate family is used by 1.2.0.** `pmetal-mlx-sys` 0.2.4
+   (crates.io, sha256 `8ed70541…`, matching QueueLLM's `Cargo.lock`)
+   patches MLX v0.30.6's `load_default_library`
+   (`patches/metallib-search-path.patch`). It tries, in order:
+   1. `$PMETAL_METALLIB_PATH`
+   2. **`$HOME/.cache/pmetal/lib/mlx.metallib`**
+   3. `mlx.metallib` colocated with the binary
+   4. `Resources/mlx.metallib`
+   5. a SwiftPM bundle
+   6. `Resources/default`
+   7. the compile-time build path
+4. **`build.rs` fills that cache on whatever machine builds it.** It copies
+   the freshly built `mlx.metallib` to `$HOME/.cache/pmetal/lib/`, and
+   replaces the copy whenever a newer build comes along (lines 212–250).
+5. **QueueLLM's own wheel ships the colocated layout.**
+   `scripts/build-wheel.sh` builds with plain cargo, not maturin, copies
+   `target/release/build/pmetal-mlx-sys-*/out/build/lib/mlx.metallib`, and
+   packages `queuellm_api/{__init__.py, queuellm_api.abi3.so, mlx.metallib}`.
+   Its comment: "a wheel without it is broken at runtime".
+
+### 10.2 What follows
+
+- **Outside users of today's bundle.** On a Mac that has never built
+  pmetal, step 2 finds no cache and step 3 finds nothing next to the
+  binary. So the v1.1.0 bundle that `./arailctl deep install` gives
+  outside users very likely fails at the first GPU kernel with "Failed to
+  load the default metallib". Its 2026-08-05 post-publish check ran on the
+  maintainer's Mac, where the cache exists, so it could not have shown
+  this. This is pre-existing and not caused by this sprint (BACKLOG
+  QAR-6).
+- **S1 as first written would pass on the maintainer's Mac whatever the
+  layout**, because the cache answers first. Run-sheet step 1 now runs
+  each probe with an empty `HOME` to reproduce an outside user.
+- **On the maintainer's Mac, the cache shadows every build, wheels
+  included.** Whatever pmetal build ran last supplies the kernels, even
+  for a wheel that carries its own `mlx.metallib`. Mismatched kernels are
+  a plausible, **unproven** contributor to the "answers call 1, fails
+  call 2" fault recorded in `sprints/2026-10-29-arail-deep-honest`. It is
+  worth one probe with `PMETAL_METALLIB_PATH` pointing at the binary's
+  own metallib (run sheet, optional step 1e).
+- **A single bare `.so` is not enough** for WP5 (source build) or WP6
+  (bundle). Each must install the metallib next to the binary.
+
+### 10.3 Ruling R5: how WP5/WP6 install the package layout
+
+| Option | WP6 `deep install` | WP5 `deep rebuild` | Trade-off |
+|---|---|---|---|
+| **a. Install QueueLLM's own wheel (recommended)** | The ARAIL release `v1.2.0` carries QueueLLM's 1.2.0 wheel file (byte-identical to the private index's) plus its sha256. `deep install` downloads it, verifies the pin, then runs `pip install --no-index --no-deps <wheel>` | Run the sibling checkout's `scripts/build-wheel.sh`, then `pip install --force-reinstall --no-deps dist/<wheel>` | One layout on every channel, the one QueueLLM already tests. pip's RECORD gives provenance for free (`deep_verdict`'s pip channel). `package-aerollm-bundle.sh` shrinks to "attach the wheel plus LICENSE/NOTICE/BUNDLE.json". `deep status` would say "pip" for a bundle install unless the bundle marker is kept as well (keep it: R4-a) |
+| b. Hand-install the layout | The bundle tarball gains `__init__.py` and `mlx.metallib`; `bundle_install` writes `<site>/queuellm_api/{__init__.py, queuellm_api.abi3.so, mlx.metallib}`; MANIFEST records three sha256s | Copy the same three files from the cargo build | Keeps today's marker and channel machinery, but re-implements QueueLLM's packaging inside ARAIL, so there are two things to keep in step |
+
+**Recommended add-on for either option, R5-k ("pin the kernels"):** before
+importing `queuellm_api`, `arail.deep_module` sets `PMETAL_METALLIB_PATH`
+to the `mlx.metallib` beside the module, when the variable is unset and
+that file exists. A stale `~/.cache/pmetal` from another build can then
+never supply the kernels. This is a few lines and can be unit-tested
+(`find()` gives the package directory without importing). It must happen
+before the first import, because MLX reads the variable when it first
+loads its library.
+
+Nothing in §4.4/§4.5 is built until R5 is decided. Step 1 of the run sheet
+confirms §10.2 on real hardware, but R5 does not have to wait for it.

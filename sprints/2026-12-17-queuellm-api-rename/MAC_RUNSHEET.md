@@ -40,19 +40,34 @@ filename. If it fails, steps 1b, 3 and 4 wait; step 1a can still run.
 
 ---
 
-## 1. Spike S1 — does a bare, cargo-built 1.2.0 `.so` generate?
+## 1. Spike S1 — where does a 1.2.0 build find its `mlx.metallib`?
 
-This decides whether WP5 (source build) and WP6 (bundle) can install a
-single `queuellm_api.abi3.so`, as planned. The alternative is that they
-must ship the wheel's package layout, with `mlx.metallib` next to the `.so`
-(ARCHITECTURE.md F2).
+**Read ARCHITECTURE.md §10 first.** The source already answers most of
+this. MLX (as patched by `pmetal-mlx-sys`) looks in
+`$HOME/.cache/pmetal/lib/mlx.metallib` *before* it looks next to the
+binary, and every cargo build fills that cache. So on this Mac every
+layout passes. **Each probe below therefore runs with an empty `HOME`**,
+which is what a Mac that never built pmetal looks like. Steps 1a, 1b and
+1d need no private index.
 
-### 1a. Cargo build, bare `.so`
+If your `.env` gives a model path with `~` in it, the empty `HOME` breaks
+that path. Set it absolutely for these commands. Check it with:
 
-- [ ] Check out the commit the 1.2.0 wheel was built from. CHANGELOG
-  `[1.2.0]` says the commit that merged #368, `feae2a9b`. If `SECURITY.md`
-  on QueueLLM `main` records a different upload commit by now, use that
-  one.
+```bash
+grep -E '^(AEROLLM_MODEL|ARAIL_MODELS_DIR)=' "$ARAIL/.env"
+```
+
+- [ ] Record the cache that every build on this Mac currently uses (paste
+  the line):
+
+```bash
+ls -la "$HOME/.cache/pmetal/lib/mlx.metallib"
+```
+
+### 1a. A cargo build of 1.2.0, bare `.so`
+
+- [ ] Check out the 1.2.0 commit (the merge of #368; if `SECURITY.md` on
+  QueueLLM `main` now names a different upload commit, use that):
 
 ```bash
 git -C "$QLLM" fetch origin && git -C "$QLLM" worktree add /tmp/qllm-120 feae2a9b08b111fbbd7971041fd5eb2502a978fd
@@ -65,8 +80,7 @@ git -C "$QLLM" fetch origin && git -C "$QLLM" worktree add /tmp/qllm-120 feae2a9
 cd /tmp/qllm-120 && cargo build --release -p queuellm-api --features extension-module
 ```
 
-- [ ] Make a scratch venv with arail's base dependencies, and copy the
-  dylib in as `queuellm_api.abi3.so`:
+- [ ] Scratch venv, with the bare `.so` installed as `queuellm_api.abi3.so`:
 
 ```bash
 python3 -m venv /tmp/s1a && /tmp/s1a/bin/pip install -q -e "$ARAIL"
@@ -76,42 +90,85 @@ python3 -m venv /tmp/s1a && /tmp/s1a/bin/pip install -q -e "$ARAIL"
 cp /tmp/qllm-120/target/release/libqueuellm_api.dylib "$(/tmp/s1a/bin/python -c 'import sysconfig; print(sysconfig.get_path("platlib"))')/queuellm_api.abi3.so"
 ```
 
-- [ ] Confirm the loader sees it. Expect `queuellm_api`, then `1.2.0`:
+- [ ] Probe as **an outside user** (empty `HOME`). Expected: **fails**,
+  with `Failed to load the default metallib`:
 
 ```bash
-/tmp/s1a/bin/python -m arail.deep_module import && /tmp/s1a/bin/python -m arail.deep_module version
+cd "$ARAIL" && HOME="$(mktemp -d)" PYTHON=/tmp/s1a/bin/python ./arailctl deep probe
 ```
 
-- [ ] Probe generation, 5 sequential calls in one process (stop the
-  portal first, or add `--force` if memory allows):
+- [ ] Probe as **you** (normal `HOME`). Expected: passes, because the
+  cache answers. Together with the line above, this proves the cache is
+  what makes builds work on this Mac:
 
 ```bash
 cd "$ARAIL" && PYTHON=/tmp/s1a/bin/python ./arailctl deep probe
 ```
 
-Record the result line (`n/5`). If it fails, record the first error,
-verbatim. **Look specifically for** `Failed to load the default metallib`.
+### 1b. The same build in the wheel's package layout (colocated `mlx.metallib`)
 
-### 1b. The published wheel (needs G1)
-
-- [ ] Same check against the wheel pip installs (the package layout, with
-  `mlx.metallib` beside the `.so`):
+- [ ] Assemble `queuellm_api/{__init__.py, queuellm_api.abi3.so,
+  mlx.metallib}` from the 1a build. This is exactly what QueueLLM's
+  `scripts/build-wheel.sh` packages:
 
 ```bash
-python3 -m venv /tmp/s1b && /tmp/s1b/bin/pip install -q -e "$ARAIL" && /tmp/s1b/bin/pip install --index-url https://pypi.qukaizen.com/simple/ "queuellm-api==1.2.0"
+python3 -m venv /tmp/s1b && /tmp/s1b/bin/pip install -q -e "$ARAIL"
 ```
 
 ```bash
-cd "$ARAIL" && PYTHON=/tmp/s1b/bin/python ./arailctl deep probe
+PKG="$(/tmp/s1b/bin/python -c 'import sysconfig; print(sysconfig.get_path("platlib"))')/queuellm_api" && mkdir -p "$PKG" && cp /tmp/qllm-120/crates/queuellm-api/python/queuellm_api/__init__.py "$PKG/" && cp /tmp/qllm-120/target/release/libqueuellm_api.dylib "$PKG/queuellm_api.abi3.so" && cp "$(find /tmp/qllm-120/target/release/build -path '*/pmetal-mlx-sys-*/out/build/lib/mlx.metallib' | head -n1)" "$PKG/mlx.metallib" && ls -la "$PKG"
+```
+
+- [ ] Probe as **an outside user**. Expected: **5/5**. This is the layout
+  WP5/WP6 must install (ruling R5):
+
+```bash
+cd "$ARAIL" && HOME="$(mktemp -d)" PYTHON=/tmp/s1b/bin/python ./arailctl deep probe
+```
+
+### 1c. The published wheel (needs G1)
+
+```bash
+python3 -m venv /tmp/s1c && /tmp/s1c/bin/pip install -q -e "$ARAIL" && /tmp/s1c/bin/pip install --index-url https://pypi.qukaizen.com/simple/ "queuellm-api==1.2.0"
+```
+
+```bash
+cd "$ARAIL" && HOME="$(mktemp -d)" PYTHON=/tmp/s1c/bin/python ./arailctl deep probe
+```
+
+Expected: 5/5 (the wheel carries its own `mlx.metallib`).
+
+### 1d. Today's `deep install` bundle (v1.1.0), as an outside user gets it
+
+This checks BACKLOG QAR-6: the shipped bundle has no metallib.
+
+```bash
+python3 -m venv /tmp/s1d && /tmp/s1d/bin/pip install -q -e "$ARAIL" && cd /tmp/s1d && gh release download v1.1.0 --repo cdarnell/qukaizen-arail --pattern '*.tar.gz' && tar -xzf aerollm-api-v1.1.0-macos-arm64.tar.gz aerollm_api.abi3.so && cp aerollm_api.abi3.so "$(/tmp/s1d/bin/python -c 'import sysconfig; print(sysconfig.get_path("platlib"))')/"
+```
+
+```bash
+cd "$ARAIL" && HOME="$(mktemp -d)" PYTHON=/tmp/s1d/bin/python ./arailctl deep probe
+```
+
+Expected: **fails** with `Failed to load the default metallib`. If so,
+`deep install` does not work for outside users today, and WP6 is the fix.
+
+### 1e. Optional: do mismatched kernels explain "call 2 fails"?
+
+ARCHITECTURE.md §10.2 says this is unproven. Point MLX at the 1.2.0
+build's own kernels and compare with the normal-`HOME` run in 1a:
+
+```bash
+cd "$ARAIL" && PMETAL_METALLIB_PATH="$(find /tmp/qllm-120/target/release/build -path '*/pmetal-mlx-sys-*/out/build/lib/mlx.metallib' | head -n1)" PYTHON=/tmp/s1a/bin/python ./arailctl deep probe
 ```
 
 ### S1 decision
 
-| 1a | 1b | Meaning | Next |
+| 1a, empty HOME | 1b, empty HOME | Meaning | Next |
 |---|---|---|---|
-| 5/5 | 5/5 (or not run) | A bare cargo `.so` works | WP5 and WP6 go ahead as planned (ARCHITECTURE.md §4.4–§4.5) |
-| fails on metallib | 5/5 | The `.so` needs its `mlx.metallib` | The plan returns to the maintainer: the source and bundle channels must install the package layout |
-| fails on anything else | any | A 1.2.0 runtime problem, not a packaging one | Report it to QueueLLM. WP5/WP6 hold |
+| fails on metallib | 5/5 | As §10 predicts: the package layout is required | Build WP5/WP6 to ruling R5 |
+| 5/5 | 5/5 | Something else supplies the kernels (check `PMETAL_METALLIB_PATH` in your shell) | Report it. R5 still applies, since the package layout works either way |
+| fails on anything else | fails | A 1.2.0 runtime problem, not a packaging one | Report it to QueueLLM. WP5/WP6 hold |
 
 ---
 
@@ -189,6 +246,8 @@ The cloud session needs these to build and cut the bundle:
 - [ ] The S1 result table above, filled in.
 - [ ] The QueueLLM commit to bundle (the 1.2.0 wheel's commit, from G1/S1).
 - [ ] Confirmation that the ARAIL release tag is `v1.2.0` (ruling R2-a).
+- [ ] **Ruling R5** (ARCHITECTURE.md §10.3): install QueueLLM's own wheel (a, recommended) or
+  hand-install the package layout (b), and whether to add R5-k, "pin the kernels".
 
 After WP6 is built, the maintainer runs the producer, uploads the assets
 and runs the post-publish real-download E2E. Those steps are in
@@ -198,5 +257,5 @@ and runs the post-publish real-download E2E. Those steps are in
 ## Cleanup
 
 ```bash
-rm -rf /tmp/g1 /tmp/s1a /tmp/s1b && git -C "$QLLM" worktree remove /tmp/qllm-120
+rm -rf /tmp/g1 /tmp/s1a /tmp/s1b /tmp/s1c /tmp/s1d && git -C "$QLLM" worktree remove /tmp/qllm-120
 ```

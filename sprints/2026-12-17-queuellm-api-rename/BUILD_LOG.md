@@ -279,3 +279,59 @@ cannot run from here. This loop does what can:
    and `test_aerollm_bundle_qa_hardening.py`: 61 passed, 42 skipped and 3
    failed. All 3 failures are the known base failures
    (`frozen_surface` ×2, QAR-1, and `test_standalone_route_self_serves_pyproject_pin`).
+
+---
+
+# Loop 3 — 2026-12-21 (cloud; S1 from evidence)
+
+The maintainer said "do as much as you can". M5MB36 still offers no folders
+to cloud sessions, so S1 could not run. It was answered from evidence that
+is reachable from here. Full write-up: ARCHITECTURE.md §10.
+
+- **The v1.1.0 bundle asset**, downloaded through the GitHub REST API (`gh
+  release download` uses GraphQL, which this session refuses). Its sha256,
+  `57f30364…`, equals the pyproject pin. Contents: `aerollm_api.abi3.so`,
+  `MANIFEST.json`, `LICENSE`, `NOTICE`, plus macOS `._*` resource forks.
+  **No `mlx.metallib`.**
+- **`strings` on that `.so`** (read only, never executed):
+  `PMETAL_METALLIB_PATH`, `/.cache/pmetal/lib/mlx.metallib`, `Failed to
+  load the default metallib.`, and a compile-time path inside a
+  `/private/tmp/claude-501/…/pmetal-mlx-sys-…` build folder.
+- **`pmetal-mlx-sys` 0.2.4** from crates.io (sha256 `8ed70541…`, the same
+  as QueueLLM's `Cargo.lock`):
+  - `patches/metallib-search-path.patch` makes MLX v0.30.6 try the
+    environment variable, then **`$HOME/.cache/pmetal/lib`**, then the
+    colocated file.
+  - `build.rs` (lines 212–250) copies each build's metallib into that
+    cache, and replaces the copy whenever a newer build comes along.
+- **QueueLLM's `scripts/build-wheel.sh`** builds with cargo and packages
+  `queuellm_api/{__init__.py, queuellm_api.abi3.so, mlx.metallib}`, noting
+  "a wheel without it is broken at runtime".
+
+**Conclusions:**
+- A bare `.so` works only where `~/.cache/pmetal` exists, which means
+  machines that have built pmetal.
+- The shipped bundle very likely fails for outside users (BACKLOG QAR-6,
+  HIGH).
+- On the maintainer's Mac the cache shadows every build's own kernels.
+  That is an unproven candidate for the call-2 fault.
+- WP5/WP6 must install the package layout. As §7 requires, the design goes
+  back to the maintainer as **ruling R5** (§10.3): (a) install QueueLLM's
+  own wheel, recommended, or (b) hand-install the layout. There is also
+  the R5-k add-on, which sets `PMETAL_METALLIB_PATH` to the colocated
+  metallib before import.
+
+**MAC_RUNSHEET.md step 1 rewritten.** Every probe runs with an empty
+`HOME`:
+- 1a: the bare `.so`, expected to fail as an outside user and pass as the
+  maintainer.
+- 1b: the package layout assembled from the cargo build, expected 5/5.
+  No index needed.
+- 1c: the wheel (needs G1).
+- 1d: the current v1.1.0 bundle as an outside user.
+- 1e: optional, the mismatched-kernel hypothesis.
+
+The decision table and the WP5/WP6 inputs (now including R5) were updated
+to match.
+
+**Not done:** WP5/WP6 code. It waits on R5.

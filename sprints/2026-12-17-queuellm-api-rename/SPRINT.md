@@ -4,7 +4,7 @@
 **Started:** 2026-12-17
 **Product:** arail
 **Branch:** qukaizen/upbeat-clarke-k1z975 (cut from origin/main 02fc621)
-**Status:** Loop 1 merged 2026-12-20 (PR #217). Loop 2 (cloud) closes the PyPI dependency-confusion gap and adds MAC_RUNSHEET.md and the BACKLOG entries. **Remaining, all on the maintainer Mac:** gate G1, spike S1, then WP5, WP6 and acceptance T-ACC. MAC_RUNSHEET.md has every command.
+**Status:** Loops 1–2 merged (#217, #218). Loop 3 (2026-12-21) answered spike S1 from the source: a bare `.so` is not enough, and the v1.1.0 bundle very likely fails for outside users (ARCHITECTURE.md §10, BACKLOG QAR-6). **Waiting on ruling R5** (how WP5/WP6 install the package layout), then on the Mac for G1, run sheet step 1 (confirmation) and T-ACC.
 
 ## Task
 
@@ -83,3 +83,5 @@ all four recommendations.
 | 2026-12-20 | Raised to the maintainer, not changed: `queuellm-api` is unregistered on public PyPI while `deep update` keeps `--extra-index-url https://pypi.org/simple/` (dependency confusion) | Outside the approved plan; options in BUILD_LOG.md "Security finding" |
 | 2026-12-20 | PR #217 (plan + loop 1) merged by the maintainer | Merge commit `5ff45533` |
 | 2026-12-21 | Maintainer: "finish it up". Loop 2 drops the public-PyPI extra index from `deep update` (the recommended option (a)), lands as a reviewable PR, and writes the Mac run sheet and BACKLOG entries | The wheel declares no dependencies, so the private index alone suffices. The Mac (M5MB36) offers no folders to cloud sessions, so S1/WP5/WP6/T-ACC cannot run from the cloud |
+| 2026-12-21 | Maintainer: "do as much as you can". The Mac is still unreachable, so S1 was answered from evidence instead: the v1.1.0 asset (no metallib), `strings` on its `.so`, and the `pmetal-mlx-sys` 0.2.4 source (cache before colocated) | ARCHITECTURE.md §10. Per §7, the WP5/WP6 design returns to the maintainer as **ruling R5**, and nothing in §4.4/§4.5 is built before it |
+| 2026-12-21 | The run sheet's S1 now probes with an empty `HOME` | Otherwise `~/.cache/pmetal` makes every layout pass on the maintainer's Mac and proves nothing about outside users |
