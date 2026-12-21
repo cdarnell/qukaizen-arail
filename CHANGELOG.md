@@ -25,6 +25,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   key stays for older readers. The existing `aerollm-api` 1.0.0 is left in
   place, so the override can still select it. `setup.sh`'s stale
   `aerollm-api>=0.1,<0.2` fallback is gone.
+- **`deep update` asks the private index only.** It no longer adds public
+  PyPI as an extra index. `queuellm-api` is not registered there, so anyone
+  who registered the name could have published a higher 1.x for pip to pick
+  (dependency confusion). The wheel has no dependencies, so nothing else
+  came from PyPI.
 - **`deep status` names the module that loaded,** and on an `also:` line
   any other one that is installed. The new binary shows "never tested",
   because the verdict is kept per binary sha256. Run `./arailctl deep probe`
