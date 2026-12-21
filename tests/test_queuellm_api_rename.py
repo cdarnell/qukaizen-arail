@@ -349,3 +349,32 @@ def test_install_2_update_over_an_aerollm_api_1_0_0_lab(local_index, venv, tmp_p
                             capture_output=True, text=True, timeout=60)
     assert "queuellm_api -> " in status.stdout and "aerollm_api is installed and not loaded" in status.stdout
     assert "never tested on this binary" in status.stdout, "a new binary starts untested, by design"
+
+
+# ── T-SEC: `deep update` asks the private index only (no dependency confusion) ──
+
+def test_deep_update_never_adds_public_pypi(tmp_path):
+    """queuellm-api is not registered on public PyPI. With an extra index, anyone who registered the
+    name could publish a higher 1.x and pip would take it. The pip call names the private index only."""
+    log = tmp_path / "pip-argv.txt"
+    wrapper = tmp_path / "py"
+    wrapper.write_text(textwrap.dedent(f'''\
+        #!/usr/bin/env bash
+        if [[ "${{1:-}}" == "-m" && "${{2:-}}" == "pip" ]]; then
+            printf '%s\\n' "$@" > {str(log)!r}
+            exit 1
+        fi
+        exec {sys.executable!r} "$@"
+        '''))
+    wrapper.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k not in ("AEROLLM_PIP_SPEC", "PIP_EXTRA_INDEX_URL")}
+    env.update(PYTHON=str(wrapper), ARAIL_AEROLLM_REPO="/nonexistent",
+               AEROLLM_INDEX_URL="https://pypi.qukaizen.com/simple/", ARAIL_DEEP_STATE_DIR=str(tmp_path / "d"))
+    r = subprocess.run(["bash", str(ROOT / "scripts" / "build-aerollm.sh"), "update"], env=env,
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 1 and log.is_file(), r.stdout + r.stderr
+    argv = log.read_text().split("\n")
+    assert "--index-url" in argv and argv[argv.index("--index-url") + 1] == "https://pypi.qukaizen.com/simple/"
+    assert "--extra-index-url" not in argv
+    assert not any("pypi.org" in a for a in argv), argv
+    assert "queuellm-api>=1.2,<2.0" in argv

@@ -4,7 +4,7 @@
 **Started:** 2026-12-17
 **Product:** arail
 **Branch:** qukaizen/upbeat-clarke-k1z975 (cut from origin/main 02fc621)
-**Status:** BUILD loop 1 done 2026-12-20: WP1–WP4, WP7 (partial), WP8. The loader, call sites, pin and Linux tests are in place. Waiting on the maintainer Mac for spike S1, WP5 (source channel) and WP6 (bundle cut, which also needs gate G1). See BUILD_LOG.md.
+**Status:** Loop 1 merged 2026-12-20 (PR #217). Loop 2 (cloud) closes the PyPI dependency-confusion gap and adds MAC_RUNSHEET.md and the BACKLOG entries. **Remaining, all on the maintainer Mac:** gate G1, spike S1, then WP5, WP6 and acceptance T-ACC. MAC_RUNSHEET.md has every command.
 
 ## Task
 
@@ -58,7 +58,7 @@ all four recommendations.
 |---|---|---|---|---|---|---|
 | think | visionary | VISION.md | skipped | — | — | — |
 | plan | architect (design) | ARCHITECTURE.md | done | 2026-12-17 | 2026-12-20 | approved by maintainer; R1–R4 = a |
-| build | builder | BUILD_LOG.md | loop 1 done | 2026-12-20 | — | WP1–WP4, WP7 partial, WP8; S1/WP5/WP6 wait on the Mac (and G1) |
+| build | builder | BUILD_LOG.md | loops 1–2 done; WP5/WP6 open | 2026-12-20 | — | Loop 1: WP1–WP4, WP7 partial, WP8 (merged, #217). Loop 2: PyPI fallback dropped. S1/WP5/WP6 wait on the Mac (and G1) |
 | review | architect (review) | REVIEW.md | not started | — | — | — |
 | test | qa | TEST_REPORT.md | not started | — | — | — |
 | ship | — | PR (+ Release assets if R2 = yes) | not started | — | — | — |
@@ -81,3 +81,5 @@ all four recommendations.
 | 2026-12-20 | Maintainer: "start the build phase" for the parts that need neither S1 nor G1 | Loop 1 built WP1–WP4, WP7 (partial) and WP8 in the cloud container (BUILD_LOG.md) |
 | 2026-12-20 | `deep rebuild` hints keep saying "pre-rename checkout" until WP5 lands | They describe today's behaviour; claiming `crates/queuellm-api` before WP5 would be false |
 | 2026-12-20 | Raised to the maintainer, not changed: `queuellm-api` is unregistered on public PyPI while `deep update` keeps `--extra-index-url https://pypi.org/simple/` (dependency confusion) | Outside the approved plan; options in BUILD_LOG.md "Security finding" |
+| 2026-12-20 | PR #217 (plan + loop 1) merged by the maintainer | Merge commit `5ff45533` |
+| 2026-12-21 | Maintainer: "finish it up". Loop 2 drops the public-PyPI extra index from `deep update` (the recommended option (a)), lands as a reviewable PR, and writes the Mac run sheet and BACKLOG entries | The wheel declares no dependencies, so the private index alone suffices. The Mac (M5MB36) offers no folders to cloud sessions, so S1/WP5/WP6/T-ACC cannot run from the cloud |

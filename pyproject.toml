@@ -261,7 +261,8 @@ coder_cpu    = "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF"
 #               ~/ProJects/qukaizen-queuellm) is present, it's built from source via cargo
 #               (`./arailctl deep rebuild`) so in-progress changes flow in.
 #   • RELEASE — otherwise the published wheel is pulled from the self-hosted
-#               index below (`./arailctl deep update`), public PyPI as fallback.
+#               index below (`./arailctl deep update`), and only from it: no
+#               public PyPI fallback (queuellm-api is not registered there).
 #               Wheels are macOS-arm64-only (no Linux/CUDA build yet).
 # clone ref (source builds): git+https://github.com/cdarnell/qukaizen-queuellm@main
 # (repo renamed 2026-08-21, was qukaizen-aerollm; old URL still redirects.)

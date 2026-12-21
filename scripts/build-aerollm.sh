@@ -7,7 +7,7 @@
 #   • DEV (local sibling repo present): build from source via cargo so your
 #     in-progress aerollm changes flow straight into the lab.
 #   • RELEASE: pip install the published wheel from the self-hosted index
-#     (https://pypi.qukaizen.com/simple/), with public PyPI as a fallback.
+#     (https://pypi.qukaizen.com/simple/) only, never public PyPI as well.
 #     Wheels are macOS-arm64-only; off-Mac pip reports "no matching
 #     distribution" (expected — there's no Linux/CUDA build yet). Needs
 #     private-index credentials in practice.
@@ -339,9 +339,12 @@ except Exception:
 
 pip_install() {  # $* = extra pip args (e.g. --upgrade)
     info "Installing ${AEROLLM_PIP_SPEC} from index ${BOLD}${AEROLLM_INDEX_URL}${RST}…"
+    # The private index only, never public PyPI as well: queuellm-api is not registered there,
+    # so with an extra index anyone who registered it could publish a higher 1.x and pip would
+    # take it (dependency confusion). The wheel declares no dependencies, so nothing else is
+    # needed from PyPI (sprints/2026-12-17-queuellm-api-rename, BUILD_LOG "Security finding").
     if ! "$PY" -m pip install "$@" \
             --index-url "$AEROLLM_INDEX_URL" \
-            --extra-index-url "https://pypi.org/simple/" \
             "$AEROLLM_PIP_SPEC"; then
         err "pip could not install ${AEROLLM_PIP_SPEC} from the index."
         warn "QueueLLM wheels are macOS-arm64-only; on other platforms there's no"
