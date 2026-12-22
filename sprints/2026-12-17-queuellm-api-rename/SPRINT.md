@@ -4,7 +4,7 @@
 **Started:** 2026-12-17
 **Product:** arail
 **Branch:** qukaizen/upbeat-clarke-k1z975 (cut from origin/main 02fc621)
-**Status:** Loops 1–2 merged (#217, #218). Loop 3 (2026-12-21) answered spike S1 from the source: a bare `.so` is not enough, and the v1.1.0 bundle very likely fails for outside users (ARCHITECTURE.md §10, BACKLOG QAR-6). **Waiting on ruling R5** (how WP5/WP6 install the package layout), then on the Mac for G1, run sheet step 1 (confirmation) and T-ACC.
+**Status:** Loops 1–2 merged (#217, #218). Loops 3–4 (PR #219): S1 answered from evidence, then ruling R5 = a + R5-k built. R5-k, WP5 (`deep rebuild` builds QueueLLM's wheel) and the WP6 producer and installer are done and tested. **Remaining, on the maintainer Mac:** G1, the run-sheet confirmations, cutting and uploading the `v1.2.0` asset (MAC_RUNSHEET.md §3b), then the pin PR from the cloud, then the outside-user post-publish check.
 
 ## Task
 
@@ -58,7 +58,7 @@ all four recommendations.
 |---|---|---|---|---|---|---|
 | think | visionary | VISION.md | skipped | — | — | — |
 | plan | architect (design) | ARCHITECTURE.md | done | 2026-12-17 | 2026-12-20 | approved by maintainer; R1–R4 = a |
-| build | builder | BUILD_LOG.md | loops 1–2 done; WP5/WP6 open | 2026-12-20 | — | Loop 1: WP1–WP4, WP7 partial, WP8 (merged, #217). Loop 2: PyPI fallback dropped. S1/WP5/WP6 wait on the Mac (and G1) |
+| build | builder | BUILD_LOG.md | loops 1–4 done; WP6 publish open | 2026-12-20 | — | Loop 1: WP1–WP4, WP7, WP8 (#217). Loop 2: PyPI fallback dropped (#218). Loop 3: S1 from evidence. Loop 4: R5-k, WP5, WP6 code (#219). The `v1.2.0` asset and its pin wait on the Mac |
 | review | architect (review) | REVIEW.md | not started | — | — | — |
 | test | qa | TEST_REPORT.md | not started | — | — | — |
 | ship | — | PR (+ Release assets if R2 = yes) | not started | — | — | — |
@@ -85,3 +85,4 @@ all four recommendations.
 | 2026-12-21 | Maintainer: "finish it up". Loop 2 drops the public-PyPI extra index from `deep update` (the recommended option (a)), lands as a reviewable PR, and writes the Mac run sheet and BACKLOG entries | The wheel declares no dependencies, so the private index alone suffices. The Mac (M5MB36) offers no folders to cloud sessions, so S1/WP5/WP6/T-ACC cannot run from the cloud |
 | 2026-12-21 | Maintainer: "do as much as you can". The Mac is still unreachable, so S1 was answered from evidence instead: the v1.1.0 asset (no metallib), `strings` on its `.so`, and the `pmetal-mlx-sys` 0.2.4 source (cache before colocated) | ARCHITECTURE.md §10. Per §7, the WP5/WP6 design returns to the maintainer as **ruling R5**, and nothing in §4.4/§4.5 is built before it |
 | 2026-12-21 | The run sheet's S1 now probes with an empty `HOME` | Otherwise `~/.cache/pmetal` makes every layout pass on the maintainer's Mac and proves nothing about outside users |
+| 2026-12-22 | **Ruling R5 = a + R5-k** ("ok keep going" to "install QueueLLM's own wheel, with the R5-k kernel pin?") | ARCHITECTURE.md §10.3–§10.4. Loop 4 builds R5-k, WP5 and the WP6 code. The `v1.2.0` pin waits for the maintainer to build and upload the asset |

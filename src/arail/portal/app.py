@@ -8907,10 +8907,11 @@ _OPTIONAL_CHAT_BACKEND_CONFIG: dict[str, dict[str, str]] = {
         "class_name": "AeroLLMBackend",
         # `deep install` fetches a checksummed prebuilt binary from ARAIL's own
         # Releases: no source repo or credentials. (`deep rebuild` is the dev
-        # build from the pre-rename checkout at $ARAIL_AEROLLM_REPO, for
-        # maintainers only: it re-runs the cargo build so local aerollm
-        # changes flow into the lab, and it refuses any checkout that has the
-        # renamed crate.)
+        # build from the QueueLLM checkout at $ARAIL_AEROLLM_REPO, for
+        # maintainers only: it builds that checkout's own wheel
+        # (crates/queuellm-api, scripts/build-wheel.sh) and pip-installs it,
+        # so local QueueLLM changes flow into the lab. It refuses a checkout
+        # that has only the pre-rename crate.)
         "install_command": "./arailctl deep install",
         "model_env": "AEROLLM_MODEL",
         "default_model": "Qwen2.5-7B-Instruct-4bit",

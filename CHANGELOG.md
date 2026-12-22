@@ -6,6 +6,36 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (QueueLLM is installed in its wheel layout on every channel; kernels pinned to the module's own)
+
+- **`./arailctl deep rebuild` builds QueueLLM 1.2.0+.** It builds a
+  checkout's `crates/queuellm-api` with that checkout's own
+  `scripts/build-wheel.sh` and pip-installs the wheel. It refuses the
+  pre-rename `crates/aerollm-api`.
+- **`deep install` can carry the wheel too.** The bundle producer packages
+  QueueLLM's wheel (built, or given as `QUEUELLM_WHEEL`), and the installer
+  verifies, in order:
+  - the tarball against the pin;
+  - the wheel against MANIFEST;
+  - the `.so` inside the wheel against MANIFEST;
+  - that `mlx.metallib` is present.
+
+  It then pip-installs the wheel. This applies once the pin says
+  `aerollm_bundle_format = "wheel"`, which happens with the `v1.2.0` asset.
+  The v1.1.0 bare-`.so` bundle installs as before.
+- **Why the change:** a bare `.so` finds its Metal kernels only on a machine
+  that has built pmetal, so the v1.1.0 bundle very likely fails for
+  outside users ("Failed to load the default metallib"). See
+  `sprints/2026-12-17-queuellm-api-rename/ARCHITECTURE.md` §10 and BACKLOG
+  QAR-6.
+- **The kernels now come from the module's own build.** Before importing,
+  ARAIL sets `PMETAL_METALLIB_PATH` to the `mlx.metallib` beside the
+  module, unless you set it yourself. Otherwise MLX would take
+  `~/.cache/pmetal`, which holds whatever pmetal build ran last.
+  `deep status` shows the source on a new `kernels:` line.
+- **Model Forge's provenance hashes the native `.so`** inside the wheel's
+  package layout, not its `__init__.py`, so a bundle install is recognised.
+
 ### Changed (QueueLLM's Python module is `queuellm_api` from 1.2.0; `aerollm_api` is the fallback)
 
 - **ARAIL now imports `queuellm_api` and falls back to `aerollm_api`.**

@@ -335,3 +335,165 @@ The decision table and the WP5/WP6 inputs (now including R5) were updated
 to match.
 
 **Not done:** WP5/WP6 code. It waits on R5.
+
+---
+
+# Loop 4 — 2026-12-22 (cloud; ruling R5 = a + R5-k)
+
+The maintainer answered "ok, keep going" to "install QueueLLM's own wheel,
+with the R5-k kernel pin?". The design is in ARCHITECTURE.md §10.4.
+
+## Built
+
+- **R5-k, `src/arail/deep_module.py` rule 5.**
+  - Before `load()` imports a module, `PMETAL_METALLIB_PATH` is set to the
+    `mlx.metallib` beside that module, when the variable is unset and the
+    file exists. A value that is already set is left alone.
+  - New helpers: `colocated_metallib()`, `kernel_pin()` and
+    `planned_kernels()`. The last one answers without importing.
+  - `deep status` prints a `kernels:` line: beside the module / from the
+    variable / "not pinned …" with the consequence.
+- **Provenance:** `runtime_names.runtime_provenance` now hashes the single
+  extension inside a package (`__file__` is `__init__.py` in the wheel
+  layout). Before, a bundle install could never read as `bundle`.
+- **WP5, `scripts/build-aerollm.sh` `build` / `auto` (R3-a, R5-a).**
+  - `crates/queuellm-api` builds; the pre-rename crate and "neither" are
+    refused.
+  - It runs the checkout's own `scripts/build-wheel.sh`, reads the
+    `Packaged:` line, and copies the wheel into the script's own `mktemp`
+    folder. That way pip never sees a checkout path with spaces, quotes, a
+    backslash or a newline in it.
+  - `wheel_facts` reads the wheel with `python -I`: unsafe member paths are
+    rejected; `__init__.py`, the `.so` and `mlx.metallib` must all be
+    there. The script then checks the `.so` for the poison marker and runs
+    `pip install --no-index --no-deps --force-reinstall`.
+  - It proves the loaded file is the wheel's `.so`. On a mismatch it runs
+    `pip uninstall` and says that an earlier queuellm-api is gone too.
+  - It writes the build marker under its frozen name, with
+    `crate: crates/queuellm-api` and `wheel`.
+  - Status `crate:` lines and the refusal messages were rewritten.
+- **WP6, `scripts/package-aerollm-bundle.sh`.**
+  - It packages QueueLLM's wheel, either built by the checkout's
+    `build-wheel.sh` or given as `QUEUELLM_WHEEL`, which needs
+    `QUEUELLM_COMMIT`. It refuses a wheel without `mlx.metallib` or with
+    the poison marker.
+  - MANIFEST keeps `schema` and every key, with `sha256` still the `.so`
+    digest, and adds `format`, `wheel` and `wheel_sha256`. Values go to
+    Python as argv; no bash-4-only syntax.
+  - The tarball keeps its frozen name and holds exactly four members.
+    `COPYFILE_DISABLE=1` stops macOS `._*` members.
+- **WP6, `scripts/build-aerollm.sh bundle`.**
+  - New pin key `aerollm_bundle_format`: absent means `so`, the v1.1.0
+    bundle. Since the format is known before the download, each format's
+    guards still run before the tarball is read. The Mac-only S11/F7 tests
+    require that order.
+  - The download/verify/extract block moved, unchanged, into
+    `fetch_bundle`, and both formats call it.
+  - `bundle_install_wheel` runs, in order:
+    - the import-target check on the package directory;
+    - idempotence (same tag, the marker names the installed `.so`);
+    - F7 (never replace a `queuellm_api` this channel did not install; it
+      names a source build when the build marker matches);
+    - `fetch_bundle`;
+    - the MANIFEST checks (format, wheel name, `wheel_sha256`);
+    - `wheel_facts` (`.so` vs MANIFEST `sha256`, `mlx.metallib` present,
+      Mach-O magic);
+    - the pip install, with the marker backed up and restored on failure;
+    - the marker written from MANIFEST, and the quarantine attribute
+      stripped.
+  - A wheel tarball under an `so` pin gets a plain message naming the key.
+- **`deep_verdict.import_target(dest, package=True)`** and the CLI form
+  `target --package <dir>`, for the package layout.
+- **Docs:** `docs/cli.md` (the channel table, auto, the new
+  `AEROLLM_BUNDLE_FORMAT` knob, "every channel installs the wheel layout",
+  kernels, wheel-bundle checks), `docs/releasing.md` (the wheel producer,
+  both modes, the format pin, post-publish as an outside user),
+  `README.md`, `CHANGELOG.md`, and the comment on the portal backend
+  config. `deep_module.REMEDY`, the `deep_verdict` status hint and the
+  `setup.sh` failure hint now say `deep rebuild` needs a QueueLLM
+  checkout.
+- **`MAC_RUNSHEET.md` §3** has the WP5 acceptance run and the WP6
+  cut/publish/pin steps, with the exact commands.
+
+## Not done (maintainer, on the Mac)
+
+The `v1.2.0` release and its asset; then the pin PR
+(`aerollm_bundle_tag`, `aerollm_bundle_sha256`,
+`aerollm_bundle_format = "wheel"`, `BUNDLE.json`, NOTICE, the
+frozen-surface values), which the cloud session opens once it has the
+sidecar line and the MANIFEST; then the post-publish check as an outside
+user.
+
+## Tests
+
+**New:**
+- `tests/test_deep_module.py`: 6 R5-k tests (pinned, preset respected, no
+  metallib, the module actually imported, set before import, a bare
+  extension).
+- `tests/nucleus/test_runtime_names.py`: provenance inside a package.
+- `tests/test_queuellm_api_rename.py`: the stub wheel carries
+  `mlx.metallib`; the `kernels:` line, end to end.
+- **`tests/test_queuellm_wheel_bundle.py`, 21 tests:** the producer (four
+  members, MANIFEST, refuses a wheel without kernels, the given-wheel mode
+  needs a commit and stays byte-identical, refuses the pre-rename
+  checkout); the installer (happy path, idempotent and `--force`, keeps the
+  v1.1.0 `.so` for rollback, F7, the source-build refusal, the shadowing
+  guard before the tarball is read, 7 tamper cases, a wheel under an `so`
+  pin, an unknown format, an import failure restoring the marker, the
+  format read from pyproject). The macOS-only installer runs here by
+  putting a stub `uname` on PATH.
+- **`tests/fakes/fake_queuellm_checkout.py`:** a checkout with
+  `crates/queuellm-api` whose stub `scripts/build-wheel.sh` writes a real,
+  pip-installable wheel in QueueLLM's layout.
+
+**Migrated, because the contract changed by ruling** (same property, new
+mechanism; each has a comment):
+
+| Old test | Now |
+|---|---|
+| S1 no checkout | new clone hint (crates/queuellm-api) |
+| S2 renamed crate refused | S2 **pre-rename** crate refused |
+| S3 neither | same, crates named in the new order; + S3b no `build-wheel.sh` |
+| S4 pip aerollm package shadows; owner as far as provable | S4 a PYTHONPATH `queuellm_api` shadows the package (owner named); + a pip install in the same site is replaced, not refused |
+| S5 poison marker | same on the wheel's `.so`; + S5b no `mlx.metallib`; + S5c failed build / no `Packaged:` line |
+| N3 artifact unreadable by grep (root-skipped) | removed: the checked `.so` is one this script writes and reads; `refuse_poisoned` keeps the fail-closed branch |
+| N4, M4 ×2 (marker commit honesty) | same, on the wheel build |
+| S6 good build, dirty, auto with old crate | same with pip + wheel, `crate`/`wheel` in the marker, a `kernels:` line; auto with the **renamed** crate; + both crates build the renamed one |
+| S7 mismatch removes copy; previous file put back | mismatch → `pip uninstall`, no marker; import failure → removed, says the earlier one is gone (pip cannot restore it) |
+| S8 auto refuses renamed crate / neither; forced dev | auto refuses the **pre-rename** crate / neither; forced dev refuses the pre-rename crate |
+| S9 crate lines, maintainer hint | new wording |
+| docs test (cli.md, README) | new sentences |
+| temp backups left behind | no temp files after two builds |
+| qa_deep_honest_setup: hostile paths ×5, backslash/newline ×2, both crates, marker detached/no git ×2, leading dash, read-only site | same scenarios on the wheel build |
+| local_sibling_build ×2 | new hint; dev channel = `build-wheel.sh` + local pip install |
+| bundle producer filename, dirty worktree, release tag | fake checkout with `build-wheel.sh`; the consumer half of the filename test still needs macOS, as at base |
+| install hints ×2, deep_verdict_cli status | rebuild hint "needs a QueueLLM checkout" |
+| frozen surface | `SPRINT_ALLOWED` extended for the removed pre-rename build commands (counts computed from the diff); the allowed token set gains `libaerollm_api` |
+
+**Unchanged and still Mac-only:** S11, W1, F7 and QA-8 cover the bare-`.so`
+bundle. Its code path is unchanged apart from moving into `fetch_bundle`
+(called at the same point) and a new check that a wheel tarball under an
+`so` pin is refused.
+
+`shellcheck -S warning`: 0 on `build-aerollm.sh` and
+`package-aerollm-bundle.sh`. `bash -n` passes on all three scripts.
+
+## Full suite (loop 4 vs loop 1, the same container, venv and checkout)
+
+| Run | Result |
+|---|---|
+| Loop 1 (≈ `main` before loop 4) | 266 failed, 8,574 passed, 203 skipped, 35 xfailed, 10 errors |
+| Loop 4 | 267 failed, 8,606 passed, 202 skipped, 35 xfailed, 10 errors |
+
+The 32 more passing tests are this loop's new ones. Four ids failed in
+loop 4 that did not in loop 1:
+
+| Id | Cause | Verdict |
+|---|---|---|
+| `test_qa_deep_honest_retest.py::…glob_characters_builds_and_verifies` | Still built the pre-rename checkout | **migrated** to the wheel build; passes |
+| `test_qa_deep_honest_setup.py::…no_user_facing_text_sends_…deep_rebuild…` | A new `cli.md` bullet named `deep rebuild` without saying who it is for | **fixed**: "(maintainers, with a QueueLLM checkout)" |
+| `test_docs_routes.py::test_viewer_renders_largest_doc_under_perf_budget` | Timing under full-suite load | passes alone (with the longer `cli.md`) |
+| `portal/test_opencode_lifecycle.py::…test_concurrent_restart_serializes` | Timing under load, in an area this sprint does not touch; its sibling `test_restart_picks_up_new_env` went the other way | passes alone |
+
+Three loop-1 failures no longer fail: the `import_target` dict test, fixed
+in loop 1; the opencode sibling; and the perf gate, which is timing.

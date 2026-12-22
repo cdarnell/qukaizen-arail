@@ -16,11 +16,11 @@
 #     install it directly — the channel an outside user actually gets.
 #
 # Modes:
-#   auto    (default)  a pre-rename sibling checkout → cargo build; a renamed or
-#                       unrecognised checkout → refuse (it never switches channel on
+#   auto    (default)  a checkout with crates/queuellm-api → its wheel, built and pip-installed;
+#                       a pre-rename or unrecognised checkout → refuse (it never switches channel on
 #                       its own); no checkout → AEROLLM_CHANNEL=release or index creds
 #                       configured → pip; else → bundle
-#   build              force a local cargo build from $ARAIL_AEROLLM_REPO
+#   build              build QueueLLM's wheel in $ARAIL_AEROLLM_REPO (its scripts/build-wheel.sh) and pip-install it
 #   update             pip install --upgrade from the index (release channel)
 #   bundle             force the BUNDLED channel (see bundle_install() below)
 #   status             report what the QueueLLM import loads, where it came from (only
@@ -54,8 +54,9 @@ warn() { printf '%s\n' "${YLW}!${RST} $*" >&2; }
 err()  { printf '%s\n' "${RED}✗${RST} $*" >&2; }
 
 AEROLLM_REPO="${ARAIL_AEROLLM_REPO:-$HOME/ProJects/qukaizen-queuellm}"
-CRATE_DIR="$AEROLLM_REPO/crates/aerollm-api"          # the pre-rename crate: the only one this script builds
-NEW_CRATE_DIR="$AEROLLM_REPO/crates/queuellm-api"     # the renamed crate: detected, refused, never built
+CRATE_DIR="$AEROLLM_REPO/crates/queuellm-api"         # the crate this script builds, through the checkout's own
+                                                      # scripts/build-wheel.sh (rulings R3-a, R5-a)
+OLD_CRATE_DIR="$AEROLLM_REPO/crates/aerollm-api"      # the pre-rename crate (QueueLLM 1.0.x): detected, refused
 PY="${PYTHON:-python3}"
 SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Release channel — setup.sh forwards these from pyproject [tool.arail.package-sources]
@@ -113,6 +114,11 @@ AEROLLM_BUNDLE_TAG="${AEROLLM_BUNDLE_TAG:-v1.1.0}"
 AEROLLM_BUNDLE_URL="${AEROLLM_BUNDLE_URL:-}"        # full override (mirrors, forks)
 AEROLLM_BUNDLE_FILE="${AEROLLM_BUNDLE_FILE:-}"      # local tarball — the offline path
 AEROLLM_BUNDLE_SHA256="${AEROLLM_BUNDLE_SHA256:-$(_read_bundle_pin aerollm_bundle_sha256)}"
+# What the pinned bundle holds: "wheel" (QueueLLM's own wheel, QueueLLM 1.2.0+, ruling R5-a) or "so" (one bare
+# aerollm_api.abi3.so, the v1.1.0 bundle). Known before the download, so each format's guards run before the
+# tarball is fetched or opened. Absent from pyproject means the bundle that predates the key: "so".
+AEROLLM_BUNDLE_FORMAT="${AEROLLM_BUNDLE_FORMAT:-$(_read_bundle_pin aerollm_bundle_format)}"
+AEROLLM_BUNDLE_FORMAT="${AEROLLM_BUNDLE_FORMAT:-so}"
 FORCE=0
 for _arg in "$@"; do
     [[ "$_arg" == "--force" ]] && FORCE=1
@@ -146,7 +152,7 @@ module_of() { local b; b="$(basename -- "$1")"; printf '%s\n' "${b%%.*}"; }
 clone_hint() {
     err "No QueueLLM checkout at ${BOLD}${AEROLLM_REPO}${RST}."
     warn "A checkout elsewhere: set ARAIL_AEROLLM_REPO."
-    warn "A source build here needs a checkout that still has crates/aerollm-api; QueueLLM main has the renamed crates/queuellm-api, which this ARAIL refuses. Nothing was built or installed."
+    warn "A source build here needs a QueueLLM checkout with crates/queuellm-api (QueueLLM 1.2.0 or later). Nothing was built or installed."
     warn "For the prebuilt QueueLLM: ./arailctl deep install."
 }
 
@@ -155,25 +161,25 @@ verdict_py() {  # $* = arguments for `python -m arail.deep_verdict`
     PYTHONPATH="$SCRIPT_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m arail.deep_verdict "$@"
 }
 
-# What is at $ARAIL_AEROLLM_REPO: no-repo | old (builds here) | new (renamed crate) | none
+# What is at $ARAIL_AEROLLM_REPO: no-repo | new (crates/queuellm-api: builds here) | old (pre-rename crate) | none
 repo_state() {
     if [[ ! -d "$AEROLLM_REPO" ]]; then printf 'no-repo\n'
-    elif [[ -f "$CRATE_DIR/Cargo.toml" ]]; then printf 'old\n'
-    elif [[ -f "$NEW_CRATE_DIR/Cargo.toml" ]]; then printf 'new\n'
+    elif [[ -f "$CRATE_DIR/Cargo.toml" ]]; then printf 'new\n'
+    elif [[ -f "$OLD_CRATE_DIR/Cargo.toml" ]]; then printf 'old\n'
     else printf 'none\n'
     fi
 }
 
 # The true reason a checkout cannot be built here. Prints nothing and builds nothing.
-refuse_repo() {  # $1 = state (no-repo | new | none)
+refuse_repo() {  # $1 = state (no-repo | old | none)
     case "$1" in
         no-repo) clone_hint ;;
-        new)
-            err "${AEROLLM_REPO} has the renamed crate crates/queuellm-api (module queuellm_api). This ARAIL can build only the pre-rename crate crates/aerollm-api, so deep rebuild stops here. Nothing was built or installed."
-            warn "For the prebuilt QueueLLM: ./arailctl deep install."
+        old)
+            err "${AEROLLM_REPO} has only the pre-rename crate crates/aerollm-api (QueueLLM 1.0.x). This ARAIL builds crates/queuellm-api (QueueLLM 1.2.0 or later), so deep rebuild stops here. Nothing was built or installed."
+            warn "Update that checkout (git -C ${AEROLLM_REPO} pull), or for the prebuilt QueueLLM: ./arailctl deep install."
             ;;
         none)
-            err "${AEROLLM_REPO} has neither crates/aerollm-api nor crates/queuellm-api, so it is not a QueueLLM checkout this ARAIL can build. Nothing was built or installed."
+            err "${AEROLLM_REPO} has neither crates/queuellm-api nor crates/aerollm-api, so it is not a QueueLLM checkout this ARAIL can build. Nothing was built or installed."
             ;;
     esac
 }
@@ -190,10 +196,17 @@ sha256_of() {  # $1 = file
 }
 
 # Refuse before any copy if the QueueLLM import would not load a file at $1.
-check_import_target() {  # $1 = destination <site>/<module>.abi3.so
-    local verdict fields free winner owner wmod dmod
-    dmod="$(module_of "$1")"
-    verdict="$(verdict_py target "$1" 2>/dev/null)" || verdict=""
+# With --package, $1 is a package directory (<site>/queuellm_api, the wheel's layout) instead of a file.
+check_import_target() {  # [--package] $1 = destination <site>/<module>.abi3.so, or the package directory
+    local verdict fields free winner owner wmod dmod pkg=0
+    if [[ "${1:-}" == "--package" ]]; then pkg=1; shift; fi
+    if [[ "$pkg" == "1" ]]; then
+        dmod="$(basename -- "$1")"
+        verdict="$(verdict_py target --package "$1" 2>/dev/null)" || verdict=""
+    else
+        dmod="$(module_of "$1")"
+        verdict="$(verdict_py target "$1" 2>/dev/null)" || verdict=""
+    fi
     if [[ -z "$verdict" ]]; then
         err "Could not tell what \`import ${dmod}\` loads in ${PY}. Nothing was installed."
         exit 1
@@ -244,55 +257,141 @@ verify_loaded() {
 
 GENERATION_HINT="Generation is not tested yet: run ./arailctl deep probe."
 
-cargo_build() {
-    local state; state="$(repo_state)"
-    if [[ "$state" != "old" ]]; then refuse_repo "$state"; exit 1; fi
-    if ! command -v cargo >/dev/null 2>&1; then
-        err "cargo not found — install the Rust toolchain (https://rustup.rs) and retry."
-        exit 1
-    fi
-    local dest; dest="$(site_dir)"
-    require_writable_site_dir "$dest"
-    dest="$dest/aerollm_api.abi3.so"
-    # Fail before the (minutes-long) build if a copy at dest could never be loaded.
-    check_import_target "$dest"
-    info "Building aerollm_api from ${BOLD}${AEROLLM_REPO}${RST} (cargo --release)…"
-    ( cd "$AEROLLM_REPO" && cargo build --release -p aerollm-api --features extension-module )
-    local built=""
-    for cand in \
-        "$AEROLLM_REPO/target/release/libaerollm_api.dylib" \
-        "$AEROLLM_REPO/target/release/libaerollm_api.so"; do
-        [[ -f "$cand" ]] && built="$cand" && break
-    done
-    if [[ -z "$built" ]]; then
-        err "cargo build succeeded but no libaerollm_api.{dylib,so} under target/release."
-        exit 1
-    fi
-    # QueueLLM's own preamble check: a build made while the Metal toolchain was down can exit 0
-    # and still fail at runtime. The marker string must not be in the artifact.
-    local poison; poison="$(LC_ALL=C grep -a -c downloadComponent "$built" || true)"
+# One field of a JSON object given on the command line; empty when absent or unreadable.
+json_field() {  # $1 = JSON text, $2 = key
+    "$PY" -c 'import json,sys
+try: v = json.loads(sys.argv[1]).get(sys.argv[2], "")
+except Exception: v = ""
+print("" if v is None else v)' "$1" "$2" 2>/dev/null || true
+}
+
+# Look inside a QueueLLM wheel without installing it. Untrusted input: read with an isolated interpreter, never
+# extracted wholesale. Prints one JSON object: {"error": ...} or {so_sha256, version, wheel_sha256}, and writes
+# the wheel's native module to $2/queuellm_api.abi3.so for the format checks that follow.
+wheel_facts() {  # $1 = wheel file, $2 = directory for the extracted .so
+    "$PY" -I - "$1" "$2" <<'PYWHEEL'
+import hashlib, json, re, sys, zipfile
+whl, out = sys.argv[1], sys.argv[2]
+need = ("queuellm_api/__init__.py", "queuellm_api/queuellm_api.abi3.so", "queuellm_api/mlx.metallib")
+try:
+    z = zipfile.ZipFile(whl)
+    names = z.namelist()
+except Exception as e:
+    print(json.dumps({"error": "not a wheel (zip archive): %s" % e})); sys.exit(0)
+bad = [n for n in names if n.startswith("/") or ".." in n.split("/")]
+if bad:
+    print(json.dumps({"error": "unsafe member path in the wheel: %s" % bad[0]})); sys.exit(0)
+missing = [n for n in need if n not in names]
+if missing:
+    print(json.dumps({"error": "the wheel lacks " + ", ".join(missing)})); sys.exit(0)
+so = z.read("queuellm_api/queuellm_api.abi3.so")
+with open(out + "/queuellm_api.abi3.so", "wb") as fh:
+    fh.write(so)
+version = "unknown"
+meta = [n for n in names if n.endswith(".dist-info/METADATA")]
+if meta:
+    m = re.search(r"(?m)^Version:\s*(\S+)", z.read(meta[0]).decode("utf-8", "replace"))
+    version = m.group(1) if m else version
+h = hashlib.sha256()
+with open(whl, "rb") as fh:
+    for block in iter(lambda: fh.read(1 << 20), b""):
+        h.update(block)
+print(json.dumps({"so_sha256": hashlib.sha256(so).hexdigest(), "version": version, "wheel_sha256": h.hexdigest()}))
+PYWHEEL
+}
+
+# QueueLLM's own preamble check: a build made while the Metal toolchain was down can exit 0 and still fail at
+# runtime. The marker string must not be in the artifact.
+refuse_poisoned() {  # $1 = native file
+    local poison; poison="$(LC_ALL=C grep -a -c downloadComponent "$1" || true)"
     if [[ -z "$poison" ]]; then
         # grep prints a count even for zero matches; no output at all means it could not read the file.
-        err "Could not read ${built} to check it for the Metal toolchain error marker (downloadComponent). Not installed."
+        err "Could not read ${1} to check it for the Metal toolchain error marker (downloadComponent). Not installed."
         exit 1
     fi
     if [[ "$poison" != "0" ]]; then
         err "The build carries the Metal toolchain error marker (downloadComponent). It would fail at runtime. Not installed. See QueueLLM docs/self-hosted-runner-setup.md."
         exit 1
     fi
-    local sha; sha="$(sha256_of "$built")"
-    local backup=""
-    if [[ -f "$dest" ]]; then backup="$(mktemp "${TMPDIR:-/tmp}/arail-aerollm-prev.XXXXXX")"; cp -f -- "$dest" "$backup"; fi
-    info "Installing → ${dest}"
-    cp -f "$built" "$dest"
-    verify_loaded "$dest" "$sha" "$backup"
-    rm -f -- "$backup"
-    write_build_marker "$(dirname "$dest")" "$sha" "$built"
-    info "QueueLLM installed (source build, sha256 ${sha:0:12}…). ${GENERATION_HINT}"
+}
+
+# pip-install a QueueLLM wheel from a local file, then prove the file that loads is the wheel's .so. On a mismatch
+# the new install is removed and 1 is returned; the caller says what else to undo.
+pip_install_wheel() {  # $1 = wheel file, $2 = sha256 of the wheel's queuellm_api.abi3.so
+    if ! "$PY" -m pip install --no-index --no-deps --force-reinstall "$1"; then
+        err "pip could not install $(basename -- "$1") into ${PY}. Nothing changed."
+        exit 1
+    fi
+    local ident loaded_sha loaded_path
+    ident="$(verdict_py identity --json 2>/dev/null)" || ident=""
+    [[ -n "$ident" ]] || ident='{}'
+    loaded_sha="$(json_field "$ident" sha256)"
+    loaded_path="$(json_field "$ident" native_path)"
+    if [[ "$loaded_sha" == "$2" ]]; then return 0; fi
+    "$PY" -m pip uninstall -y queuellm-api >/dev/null 2>&1 || true
+    if [[ -z "$loaded_sha" ]]; then
+        err "Installed $(basename -- "$1"), but \`import queuellm_api\` fails in ${PY}. Removed it."
+    else
+        err "Installed $(basename -- "$1"), but the QueueLLM import loads ${loaded_path} (sha256 ${loaded_sha:0:12}…). Removed it."
+    fi
+    warn "An earlier queuellm-api in this environment was replaced and is gone too; ./arailctl deep update reinstalls the published one."
+    return 1
+}
+
+# WP5 (rulings R3-a, R5-a): a source build is QueueLLM's own wheel, made by the checkout's scripts/build-wheel.sh
+# (cargo --release plus mlx.metallib beside the .so), then pip-installed. A bare .so is not enough: MLX finds its
+# kernels next to the binary only (sprints/2026-12-17-queuellm-api-rename/ARCHITECTURE.md §10).
+cargo_build() {
+    local state; state="$(repo_state)"
+    if [[ "$state" != "new" ]]; then refuse_repo "$state"; exit 1; fi
+    if ! command -v cargo >/dev/null 2>&1; then
+        err "cargo not found — install the Rust toolchain (https://rustup.rs) and retry."
+        exit 1
+    fi
+    if [[ ! -f "$AEROLLM_REPO/scripts/build-wheel.sh" ]]; then
+        err "${AEROLLM_REPO} has crates/queuellm-api but no scripts/build-wheel.sh, which builds the wheel this ARAIL installs. Nothing was built or installed."
+        exit 1
+    fi
+    local site; site="$(site_dir)"
+    require_writable_site_dir "$site"
+    # Fail before the (minutes-long) build if the package could never be the one that loads.
+    check_import_target --package "$site/queuellm_api"
+    info "Building QueueLLM's wheel in ${BOLD}${AEROLLM_REPO}${RST} (its scripts/build-wheel.sh: cargo --release + mlx.metallib)…"
+    local log; log="$(mktemp "${TMPDIR:-/tmp}/arail-wheel-build.XXXXXX")"
+    if ! ( cd "$AEROLLM_REPO" && bash scripts/build-wheel.sh ) 2>&1 | tee "$log"; then
+        rm -f -- "$log"
+        err "QueueLLM's scripts/build-wheel.sh failed (output above). Nothing was installed."
+        exit 1
+    fi
+    local wheel; wheel="$(sed -n 's/^Packaged: //p' "$log" | tail -n 1)"
+    rm -f -- "$log"
+    [[ -n "$wheel" && "$wheel" != /* ]] && wheel="$AEROLLM_REPO/$wheel"
+    if [[ -z "$wheel" || ! -f "$wheel" ]]; then
+        err "scripts/build-wheel.sh finished but named no wheel file (expected a 'Packaged: <path>' line). Nothing was installed."
+        exit 1
+    fi
+    BUILD_TMP="$(mktemp -d "${TMPDIR:-/tmp}/arail-wheel.XXXXXX")"
+    trap 'rm -rf "$BUILD_TMP"' EXIT
+    # pip gets a copy in a folder this script made, never a path inside the checkout: a checkout path may hold
+    # spaces, quotes, a backslash or a newline (a stranger's ARAIL_AEROLLM_REPO), and pip turns paths into URLs.
+    mkdir -p "$BUILD_TMP/wheel"
+    cp -f -- "$wheel" "$BUILD_TMP/wheel/"
+    wheel="$BUILD_TMP/wheel/$(basename -- "$wheel")"
+    local facts; facts="$(wheel_facts "$wheel" "$BUILD_TMP")"
+    if [[ -n "$(json_field "$facts" error)" ]]; then
+        err "$(basename -- "$wheel"): $(json_field "$facts" error). Nothing was installed."
+        exit 1
+    fi
+    local sha; sha="$(json_field "$facts" so_sha256)"
+    refuse_poisoned "$BUILD_TMP/queuellm_api.abi3.so"
+    info "Installing $(basename -- "$wheel") with pip…"
+    pip_install_wheel "$wheel" "$sha" || exit 1
+    write_build_marker "$site" "$sha" "$BUILD_TMP/queuellm_api.abi3.so" "crates/queuellm-api" "$(basename -- "$wheel")"
+    info "QueueLLM installed (source build $(json_field "$facts" version), sha256 ${sha:0:12}…). ${GENERATION_HINT}"
 }
 
 # The same role as THIRD-PARTY-LICENSES/aerollm/BUNDLE.json: where this binary came from.
-write_build_marker() {  # $1 = site dir, $2 = artifact sha256, $3 = artifact path
+write_build_marker() {  # $1 = site dir, $2 = artifact sha256, $3 = artifact path, $4 = crate, $5 = wheel name (optional)
     local commit=unknown dirty=unknown status real top
     # git answers for the repository that CONTAINS the folder it is asked about. When $AEROLLM_REPO is a plain
     # folder inside another repository (the default path sits under ~/ProJects, which is one), that is the
@@ -308,13 +407,14 @@ write_build_marker() {  # $1 = site dir, $2 = artifact sha256, $3 = artifact pat
             if [[ -n "$status" ]]; then dirty=true; else dirty=false; fi
         fi
     fi
-    "$PY" - "$1/aerollm_api.build.json" "$commit" "$dirty" "$2" "$(wc -c < "$3" | tr -d ' ')" <<'PYMARK'
+    "$PY" - "$1/aerollm_api.build.json" "$commit" "$dirty" "$2" "$(wc -c < "$3" | tr -d ' ')" \
+        "${4:-crates/queuellm-api}" "${5:-}" <<'PYMARK'
 import json, sys, time
-path, commit, dirty, sha, size = sys.argv[1:6]
+path, commit, dirty, sha, size, crate, wheel = sys.argv[1:8]
 json.dump({
     "schema": "arail.aerollm-build/v1", "queuellm_commit": commit,
     "queuellm_dirty": None if dirty == "unknown" else dirty == "true",
-    "crate": "crates/aerollm-api", "artifact_sha256": sha, "artifact_bytes": int(size),
+    "crate": crate, "wheel": wheel or None, "artifact_sha256": sha, "artifact_bytes": int(size),
     "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "built_by": "scripts/build-aerollm.sh",
 }, open(path, "w"), indent=2)
 PYMARK
@@ -391,51 +491,114 @@ resolve_bundle_url() {
         "$AEROLLM_BUNDLE_REPO" "$AEROLLM_BUNDLE_TAG" "$AEROLLM_BUNDLE_TAG"
 }
 
-bundle_install() {
-    # F4: platform guard, before any network call.
-    if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
-        err "The bundled QueueLLM channel is macOS-arm64-only."
-        warn "The lab runs without the 2nd inference on this platform."
-        exit 1
-    fi
-
-    local dest_dir dest_so dest_marker
+# WP6 (ruling R5-a): the bundle carries QueueLLM's own wheel, so the package lands exactly as the wheel lays it
+# out, mlx.metallib beside the .so. The tarball, its pin and MANIFEST.json keep their names and keys (R4-a);
+# MANIFEST adds format, wheel and wheel_sha256, and its sha256 stays the digest of the native .so.
+bundle_install_wheel() {
+    local dest_dir dest_pkg dest_marker
     dest_dir="$(site_dir)"
     require_writable_site_dir "$dest_dir"
-    dest_so="$dest_dir/aerollm_api.abi3.so"
+    dest_pkg="$dest_dir/queuellm_api"
     dest_marker="$dest_dir/aerollm_api.bundle.json"
 
-    # A copy that `import aerollm_api` would never load is not an install. This comes first and
-    # --force does not skip it: a package directory or a PYTHONPATH entry already wins.
-    check_import_target "$dest_so"
-
-    # F7: never shadow a maintainer's DEV/RELEASE install that got there by
-    # some other channel — only a channel that left the provenance marker
-    # (i.e. a previous bundled install) is safe to silently overwrite.
-    if [[ -f "$dest_so" && ! -f "$dest_marker" && "$FORCE" != "1" ]]; then
-        # A source build has a record of its own (aerollm_api.build.json). Say so when it names this very file,
-        # so the refusal does not claim there is none.
-        local built_commit
-        built_commit="$(build_record_commit "$dest_dir/aerollm_api.build.json" "$(sha256_of "$dest_so")")"
-        if [[ -n "$built_commit" ]]; then
-            err "a source build (QueueLLM commit ${built_commit}) is already at ${BOLD}${dest_so}${RST}."
-        else
-            err "an aerollm_api.abi3.so with no install record is already at ${BOLD}${dest_so}${RST}."
+    # Guards before the tarball is fetched or opened, as for the bare-.so bundle.
+    check_import_target --package "$dest_pkg"
+    local have_so="$dest_pkg/queuellm_api.abi3.so" have recorded=""
+    if [[ -f "$have_so" ]]; then
+        have="$(sha256_of "$have_so")"
+        [[ -f "$dest_marker" ]] && recorded="$("$PY" -c "import json,sys; print(json.load(open(sys.argv[1])).get('sha256',''))" "$dest_marker" 2>/dev/null || true)"
+        # Idempotence: this release, installed by this channel, and it is what is there.
+        if [[ "$have" == "$recorded" && "$FORCE" != "1" ]]; then
+            local installed_tag
+            installed_tag="$("$PY" -c "import json,sys; print(json.load(open(sys.argv[1])).get('arail_release','?'))" "$dest_marker" 2>/dev/null || echo '?')"
+            if [[ "$installed_tag" == "$AEROLLM_BUNDLE_TAG" ]] && import_ok; then
+                info "Bundled QueueLLM ${AEROLLM_BUNDLE_TAG} already installed (use --force to reinstall)."
+                return 0
+            fi
         fi
-        warn "Refusing to overwrite it. Re-run with --force to install the bundled channel anyway."
+        # F7: never replace a queuellm_api this channel did not put there.
+        if [[ "$have" != "$recorded" && "$FORCE" != "1" ]]; then
+            local built_commit
+            built_commit="$(build_record_commit "$dest_dir/aerollm_api.build.json" "$have")"
+            if [[ -n "$built_commit" ]]; then
+                err "a source build (QueueLLM commit ${built_commit}) is already at ${BOLD}${dest_pkg}${RST}."
+            else
+                err "a queuellm_api this channel did not install (for example by ./arailctl deep update) is already at ${BOLD}${dest_pkg}${RST}."
+            fi
+            warn "Refusing to replace it. Re-run with --force to install the bundled channel anyway."
+            exit 1
+        fi
+    fi
+
+    fetch_bundle
+    for f in MANIFEST.json LICENSE NOTICE; do
+        if [[ ! -f "$extract_dir/$f" ]]; then
+            err "Bundle tarball is missing expected member: ${f}"
+            exit 1
+        fi
+    done
+    local manifest; manifest="$(cat "$extract_dir/MANIFEST.json")"
+    if [[ "$(json_field "$manifest" format)" != "wheel" ]]; then
+        err "The pin says this bundle holds QueueLLM's wheel, but its MANIFEST.json has no format \"wheel\". Refusing to install."
         exit 1
     fi
-
-    # Idempotence: same release already installed via this channel → no-op.
-    if [[ -f "$dest_marker" && "$FORCE" != "1" ]]; then
-        local installed_tag
-        installed_tag="$("$PY" -c "import json; print(json.load(open('$dest_marker')).get('arail_release','?'))" 2>/dev/null || echo '?')"
-        if [[ "$installed_tag" == "$AEROLLM_BUNDLE_TAG" ]] && import_ok; then
-            info "Bundled QueueLLM ${AEROLLM_BUNDLE_TAG} already installed (use --force to reinstall)."
-            return 0
-        fi
+    local wname; wname="$(json_field "$manifest" wheel)"
+    if [[ ! "$wname" =~ ^queuellm_api-[A-Za-z0-9_.+-]+\.whl$ || ! -f "$extract_dir/$wname" ]]; then
+        err "MANIFEST.json names no wheel file in the bundle (wheel: \"${wname}\"). Refusing to install."
+        exit 1
     fi
+    local wheel="$extract_dir/$wname"
+    # The wheel against MANIFEST, then the .so inside it against MANIFEST: each object digested on its own, so a
+    # substituted member is caught even though the tarball as a whole matched its pin.
+    local wsha; wsha="$(sha256_of "$wheel")"
+    if [[ -z "$(json_field "$manifest" wheel_sha256)" || "$wsha" != "$(json_field "$manifest" wheel_sha256)" ]]; then
+        err "${wname} does not match MANIFEST.json's wheel_sha256 — refusing to install."
+        exit 1
+    fi
+    mkdir -p "$tmp/inspect"
+    local facts; facts="$(wheel_facts "$wheel" "$tmp/inspect")"
+    if [[ -n "$(json_field "$facts" error)" ]]; then
+        err "${wname}: $(json_field "$facts" error). Refusing to install."
+        exit 1
+    fi
+    local so_sha; so_sha="$(json_field "$facts" so_sha256)"
+    if [[ -z "$(json_field "$manifest" sha256)" || "$so_sha" != "$(json_field "$manifest" sha256)" ]]; then
+        err "The wheel's queuellm_api.abi3.so does not match MANIFEST.json's recorded sha256 — refusing to install."
+        warn "  manifest:  $(json_field "$manifest" sha256)"
+        warn "  in wheel:  ${so_sha}"
+        exit 1
+    fi
+    # Format sanity only (Mach-O 64-bit magic), not authenticity: the binary is unsigned (docs/cli.md).
+    local magic; magic="$(od -An -tx1 -N4 "$tmp/inspect/queuellm_api.abi3.so" | tr -d ' \n')"
+    case "$magic" in
+        cffaedfe|feedfacf) : ;;
+        *)
+            err "The wheel's queuellm_api.abi3.so is not a Mach-O arm64 binary (got magic bytes: ${magic}) — refusing to install."
+            exit 1
+            ;;
+    esac
 
+    info "Installing ${wname} → ${dest_pkg}"
+    warn "queuellm_api is prebuilt native code, downloaded and executed on import. It is"
+    warn "integrity-checked against the release manifest (same-origin trust), NOT"
+    warn "signature-verified or sandboxed — see docs/cli.md."
+    local mbackup=""
+    if [[ -f "$dest_marker" ]]; then mbackup="$(mktemp "${TMPDIR:-/tmp}/arail-aerollm-prevm.XXXXXX")"; cp -f -- "$dest_marker" "$mbackup"; fi
+    if ! pip_install_wheel "$wheel" "$so_sha"; then
+        if [[ -n "$mbackup" ]]; then cp -f -- "$mbackup" "$dest_marker"; else rm -f -- "$dest_marker"; fi
+        rm -f -- "$mbackup"
+        exit 1
+    fi
+    cp -f "$extract_dir/MANIFEST.json" "$dest_marker"
+    rm -f -- "$mbackup"
+    # F5: a browser-downloaded tarball carries the quarantine attribute, and a quarantined .so fails dlopen.
+    xattr -dr com.apple.quarantine "$dest_pkg" >/dev/null 2>&1 || true
+    info "QueueLLM installed (bundled $(json_field "$manifest" aerollm_version), sha256 ${so_sha:0:12}…). ${GENERATION_HINT}"
+}
+
+# Download (or take AEROLLM_BUNDLE_FILE), verify the tarball against the pin, and extract it into $extract_dir.
+# Shared by both bundle formats; runs only after each format's own guards.
+fetch_bundle() {
     # Not `local` — an EXIT trap set inside this function still fires after
     # the function returns (bash's trap table is global), so the cleanup
     # target must still be a live variable at actual script-exit time.
@@ -499,12 +662,75 @@ bundle_install() {
 
     # Extract into a fresh dir; copy out only the four expected filenames so
     # a tarball with unexpected/`../` entries can't escape.
-    local extract_dir="$tmp/extract"
+    extract_dir="$tmp/extract"
     mkdir -p "$extract_dir"
     if ! tar xzf "$tarball" -C "$extract_dir"; then
         err "Could not extract the bundle tarball (see tar output above)."
         warn "Likely a truncated/corrupt download or a disk-full mid-extract."
         warn "Retry, or set AEROLLM_BUNDLE_FILE to a known-good tarball."
+        exit 1
+    fi
+}
+
+bundle_install() {
+    # F4: platform guard, before any network call.
+    if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
+        err "The bundled QueueLLM channel is macOS-arm64-only."
+        warn "The lab runs without the 2nd inference on this platform."
+        exit 1
+    fi
+
+    case "$AEROLLM_BUNDLE_FORMAT" in
+        wheel) bundle_install_wheel; return ;;
+        so) : ;;
+        *)
+            err "aerollm_bundle_format must be \"wheel\" or \"so\" (got \"${AEROLLM_BUNDLE_FORMAT}\")."
+            exit 2
+            ;;
+    esac
+
+    local dest_dir dest_so dest_marker
+    dest_dir="$(site_dir)"
+    require_writable_site_dir "$dest_dir"
+    dest_so="$dest_dir/aerollm_api.abi3.so"
+    dest_marker="$dest_dir/aerollm_api.bundle.json"
+
+    # A copy that `import aerollm_api` would never load is not an install. This comes first and
+    # --force does not skip it: a package directory or a PYTHONPATH entry already wins.
+    check_import_target "$dest_so"
+
+    # F7: never shadow a maintainer's DEV/RELEASE install that got there by
+    # some other channel — only a channel that left the provenance marker
+    # (i.e. a previous bundled install) is safe to silently overwrite.
+    if [[ -f "$dest_so" && ! -f "$dest_marker" && "$FORCE" != "1" ]]; then
+        # A source build has a record of its own (aerollm_api.build.json). Say so when it names this very file,
+        # so the refusal does not claim there is none.
+        local built_commit
+        built_commit="$(build_record_commit "$dest_dir/aerollm_api.build.json" "$(sha256_of "$dest_so")")"
+        if [[ -n "$built_commit" ]]; then
+            err "a source build (QueueLLM commit ${built_commit}) is already at ${BOLD}${dest_so}${RST}."
+        else
+            err "an aerollm_api.abi3.so with no install record is already at ${BOLD}${dest_so}${RST}."
+        fi
+        warn "Refusing to overwrite it. Re-run with --force to install the bundled channel anyway."
+        exit 1
+    fi
+
+    # Idempotence: same release already installed via this channel → no-op.
+    if [[ -f "$dest_marker" && "$FORCE" != "1" ]]; then
+        local installed_tag
+        installed_tag="$("$PY" -c "import json; print(json.load(open('$dest_marker')).get('arail_release','?'))" 2>/dev/null || echo '?')"
+        if [[ "$installed_tag" == "$AEROLLM_BUNDLE_TAG" ]] && import_ok; then
+            info "Bundled QueueLLM ${AEROLLM_BUNDLE_TAG} already installed (use --force to reinstall)."
+            return 0
+        fi
+    fi
+
+    fetch_bundle
+    # A wheel bundle under a pin that says "so" (or none): say so plainly rather than "missing member".
+    if [[ "$("$PY" -c "import json; print(json.load(open('$extract_dir/MANIFEST.json')).get('format',''))" 2>/dev/null)" == "wheel" ]]; then
+        err "This bundle holds QueueLLM's wheel, but the pin says it is a bare .so (aerollm_bundle_format is not \"wheel\")."
+        warn "Set [tool.arail.package-sources] aerollm_bundle_format = \"wheel\" with this tag, or AEROLLM_BUNDLE_FORMAT=wheel."
         exit 1
     fi
     for f in aerollm_api.abi3.so MANIFEST.json LICENSE NOTICE; do
@@ -578,7 +804,7 @@ _release_creds_configured() {
 }
 
 # The refusal an `auto` run prints for a checkout it cannot build: no silent switch of channel.
-auto_refuse() {  # $1 = state (new | none)
+auto_refuse() {  # $1 = state (old | none)
     refuse_repo "$1"
     warn "Not switching to another channel on my own. Prebuilt instead: ./arailctl deep install (or AEROLLM_CHANNEL=bundle)."
     exit 1
@@ -590,9 +816,9 @@ case "$MODE" in
         info "QueueLLM (2nd inference) status"
         printf '    repo:         %s\n' "$AEROLLM_REPO"
         case "$state" in
-            old)     printf '    crate:        crates/aerollm-api, the pre-rename crate; deep rebuild can build it\n' ;;
-            new)     printf '    crate:        crates/queuellm-api, the renamed crate; deep rebuild cannot build it yet\n' ;;
-            none)    printf '    crate:        neither crates/aerollm-api nor crates/queuellm-api; deep rebuild cannot build this checkout\n' ;;
+            new)     printf '    crate:        crates/queuellm-api; deep rebuild builds its wheel (scripts/build-wheel.sh)\n' ;;
+            old)     printf '    crate:        crates/aerollm-api, the pre-rename crate (QueueLLM 1.0.x); deep rebuild refuses it\n' ;;
+            none)    printf '    crate:        neither crates/queuellm-api nor crates/aerollm-api; deep rebuild cannot build this checkout\n' ;;
             no-repo) printf '    crate:        no checkout at that path\n' ;;
         esac
         printf '    index:        %s\n' "$AEROLLM_INDEX_URL"
@@ -621,11 +847,11 @@ case "$MODE" in
             "")
                 state="$(repo_state)"
                 case "$state" in
-                    old)
+                    new)
                         info "Local sibling repo found → building from source (dev channel)."
                         cargo_build
                         ;;
-                    new|none)
+                    old|none)
                         auto_refuse "$state"
                         ;;
                     *)

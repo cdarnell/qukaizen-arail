@@ -250,3 +250,80 @@ def test_grep_pattern_catches_the_forms_it_bans():
         assert _DIRECT.search(bad), bad
     for ok in ('dm.find()', 'msg = "aerollm_api is not installed"', 'FROZEN = "aerollm_api"'):
         assert not _DIRECT.search(ok), ok
+
+
+# ── R5-k: the module's own kernels (sprints/2026-12-17-queuellm-api-rename §10) ──
+
+_KERNEL_REPORT = (
+    "import json, os\n"
+    "from arail import deep_module as dm\n"
+    "planned = dm.planned_kernels()\n"
+    "before = dm.kernel_pin()\n"
+    "m = dm.load()\n"
+    "print(json.dumps({'name': m.__name__, 'env': os.environ.get('PMETAL_METALLIB_PATH'),\n"
+    "                  'pin': dm.kernel_pin(), 'planned': planned, 'before': before}))\n"
+)
+
+
+def _kernels(site: Path, **env: str) -> dict:
+    r = _run(site, _KERNEL_REPORT, **env)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def test_kernels_pinned_to_the_colocated_metallib(tmp_path):
+    _stub(tmp_path, "queuellm_api", "1.2.0")
+    lib = tmp_path / "queuellm_api" / "mlx.metallib"
+    lib.write_bytes(b"kernels")
+    out = _kernels(tmp_path)
+    assert out["env"] == str(lib)
+    assert out["pin"] == {"module": "queuellm_api", "path": str(lib), "source": "colocated"}
+    assert out["planned"] == out["pin"], "planned_kernels() predicts load() without importing"
+    assert out["before"]["source"] == "not-loaded"
+
+
+def test_kernels_a_preset_variable_is_left_alone(tmp_path):
+    _stub(tmp_path, "queuellm_api", "1.2.0")
+    (tmp_path / "queuellm_api" / "mlx.metallib").write_bytes(b"kernels")
+    out = _kernels(tmp_path, PMETAL_METALLIB_PATH="/opt/mine/mlx.metallib")
+    assert out["env"] == "/opt/mine/mlx.metallib"
+    assert out["pin"]["source"] == "env" and out["pin"]["path"] == "/opt/mine/mlx.metallib"
+
+
+def test_kernels_no_metallib_beside_the_module_sets_nothing(tmp_path):
+    _stub(tmp_path, "aerollm_api", "1.0.0")
+    out = _kernels(tmp_path)
+    assert out["name"] == "aerollm_api" and out["env"] is None
+    assert out["pin"] == {"module": "aerollm_api", "path": None, "source": "none"}
+
+
+def test_kernels_pinned_for_the_module_actually_imported(tmp_path):
+    """Both installed, only the legacy one has a metallib: queuellm_api is imported, nothing is pinned."""
+    _stub(tmp_path, "queuellm_api", "1.2.0")
+    _stub(tmp_path, "aerollm_api", "1.0.0")
+    (tmp_path / "aerollm_api" / "mlx.metallib").write_bytes(b"old kernels")
+    out = _kernels(tmp_path)
+    assert out["name"] == "queuellm_api" and out["env"] is None and out["pin"]["source"] == "none"
+
+
+def test_kernels_pinned_before_the_import_runs(tmp_path):
+    """MLX reads the variable when it first loads its library, so it must be set before import."""
+    _stub(tmp_path, "queuellm_api", "1.2.0",
+          body="import os\nSEEN = os.environ.get('PMETAL_METALLIB_PATH')\n")
+    lib = tmp_path / "queuellm_api" / "mlx.metallib"
+    lib.write_bytes(b"kernels")
+    r = _run(tmp_path, "from arail import deep_module as dm; print(dm.load().SEEN)")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == str(lib)
+
+
+def test_colocated_metallib_for_a_bare_extension(tmp_path):
+    from importlib.machinery import ModuleSpec
+    from arail import deep_module as dm
+    so = tmp_path / "queuellm_api.abi3.so"
+    so.write_bytes(b"x")
+    spec = ModuleSpec("queuellm_api", None, origin=str(so))
+    assert dm.colocated_metallib(spec) is None
+    (tmp_path / "mlx.metallib").write_bytes(b"k")
+    assert dm.colocated_metallib(spec) == str(tmp_path / "mlx.metallib")
+    assert dm.colocated_metallib(None) is None

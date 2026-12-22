@@ -97,6 +97,16 @@ def _sha256_file(path: Path, *, chunk_size: int = 1024 * 1024) -> Optional[str]:
     return h.hexdigest()
 
 
+def _single_extension(folder: Path) -> Optional[Path]:
+    import importlib.machinery
+    try:
+        exts = sorted(p for p in folder.iterdir()
+                      if p.is_file() and p.name.endswith(tuple(importlib.machinery.EXTENSION_SUFFIXES)))
+    except OSError:
+        return None
+    return exts[0] if len(exts) == 1 else None
+
+
 def _bundle_metadata() -> dict:
     if not _BUNDLE_JSON.is_file():
         return {}
@@ -145,6 +155,10 @@ def runtime_provenance(module, *, features: Optional[list] = None) -> dict:
     """
     module_file = getattr(module, "__file__", None)
     module_path = Path(module_file).resolve() if module_file else None
+    if module_path is not None and module_path.name == "__init__.py":
+        # The wheel's package layout (QueueLLM 1.2.0+, and ARAIL's bundle under ruling R5-a):
+        # __file__ is the package's __init__.py; the bundle pins the one native extension beside it.
+        module_path = _single_extension(module_path.parent) or module_path
     so_sha256 = _sha256_file(module_path) if module_path else None
 
     bundle = _bundle_metadata()

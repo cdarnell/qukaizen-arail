@@ -6,8 +6,14 @@ as new release-time steps show up.
 ## Refreshing the bundled QueueLLM binary
 
 The BUNDLED install channel (`./arailctl deep install`,
-`scripts/build-aerollm.sh bundle`) fetches a prebuilt `aerollm_api.abi3.so`
-from a GitHub Release asset on `cdarnell/qukaizen-arail`. This is a
+`scripts/build-aerollm.sh bundle`) fetches a prebuilt QueueLLM from a GitHub
+Release asset on `cdarnell/qukaizen-arail`. From QueueLLM 1.2.0 the asset
+carries **QueueLLM's own wheel** (`queuellm_api/{__init__.py,
+queuellm_api.abi3.so, mlx.metallib}`; ruling R5-a in
+`sprints/2026-12-17-queuellm-api-rename/ARCHITECTURE.md` §10), not a bare
+`.so`. A bare `.so` finds its Metal kernels only on a machine that has built
+pmetal, so on an outside user's Mac it fails at the first kernel. The v1.1.0
+asset is that bare `.so`. This is a
 **manual, maintainer-only step** — deliberately not automated (no
 GitHub Actions workflow builds it, because CI has no access to the private
 QueueLLM source; plumbing a deploy key for that into a public repo's CI
@@ -20,14 +26,21 @@ minimum once per ARAIL release that bumps `LAB_TIER=maximus`'s expected
 capability:
 
 ```sh
-# 1. Pull the latest QueueLLM source.
-cd ~/ProJects/qukaizen-aerollm && git pull
+# 1. Pull the latest QueueLLM source (it must have crates/queuellm-api and
+#    scripts/build-wheel.sh: QueueLLM 1.2.0 or later).
+cd ~/ProJects/qukaizen-queuellm && git pull
 
-# 2. Build + package. Refuses a dirty QueueLLM worktree — commit or stash
-#    first, or ALLOW_DIRTY=1 if you understand the modification-disclosure
-#    consequence (F11 in ARCHITECTURE.md).
+# 2. Package QueueLLM's wheel. Either (a) build it with the checkout's own
+#    scripts/build-wheel.sh (refuses a dirty worktree — commit or stash first,
+#    or ALLOW_DIRTY=1 if you understand the modification-disclosure
+#    consequence, F11 in the 2026-08-05 ARCHITECTURE.md):
 cd ~/ProJects/arail
 ARAIL_RELEASE_TAG=<next-arail-tag> bash scripts/package-aerollm-bundle.sh
+#    or (b) package the exact wheel the private index serves, byte for byte,
+#    naming the QueueLLM commit it was built from:
+ARAIL_RELEASE_TAG=<next-arail-tag> QUEUELLM_WHEEL=/path/to/queuellm_api-<ver>-cp39-abi3-macosx_11_0_arm64.whl \
+    QUEUELLM_COMMIT=<40-char commit> bash scripts/package-aerollm-bundle.sh
+#    Either way the producer refuses a wheel without mlx.metallib.
 
 # 3. Upload the produced tarball + sidecar to the ARAIL release, UNDER THE
 #    SAME NAME the producer wrote them — do not rename.
@@ -36,9 +49,9 @@ ARAIL_RELEASE_TAG=<next-arail-tag> bash scripts/package-aerollm-bundle.sh
 #    scripts/build-aerollm.sh exactly):
 #        aerollm-api-<ARAIL release tag>-macos-arm64.tar.gz
 #        aerollm-api-<ARAIL release tag>-macos-arm64.tar.gz.sha256
-#    e.g. for ARAIL_RELEASE_TAG=v1.1.0:
-#        aerollm-api-v1.1.0-macos-arm64.tar.gz
-#        aerollm-api-v1.1.0-macos-arm64.tar.gz.sha256
+#    e.g. for ARAIL_RELEASE_TAG=v1.2.0:
+#        aerollm-api-v1.2.0-macos-arm64.tar.gz
+#        aerollm-api-v1.2.0-macos-arm64.tar.gz.sha256
 #    The name is derived ONLY from the ARAIL release tag — not QueueLLM's
 #    own version or commit hash — so it's identical every time this
 #    checklist runs for the same release, and identical to what the
@@ -58,10 +71,14 @@ gh release upload <next-arail-tag> dist/aerollm-bundle/*.tar.gz dist/aerollm-bun
 #        pin ./arailctl setup forwards as AEROLLM_BUNDLE_SHA256; forgetting
 #        it doesn't break installs (falls back to the same-origin sidecar)
 #        but leaves the genuinely-independent pin stale.
+#      - pyproject.toml: [tool.arail.package-sources] aerollm_bundle_format
+#        = "wheel" — the installer chooses its guards from this BEFORE the
+#        download. Absent means the v1.1.0 bare-.so bundle, so a wheel
+#        bundle under a missing key is refused with a message naming it.
 #      - THIRD-PARTY-LICENSES/aerollm/BUNDLE.json (copy from
 #        dist/aerollm-bundle/stage/MANIFEST.json, or dist/aerollm-bundle/*.tar.gz)
 #      - THIRD-PARTY-LICENSES/aerollm/NOTICE — refresh from upstream if it
-#        changed (byte-diff against ~/ProJects/qukaizen-aerollm/NOTICE).
+#        changed (byte-diff against ~/ProJects/qukaizen-queuellm/NOTICE).
 #      - THIRD-PARTY-LICENSES/aerollm/LICENSE — DO NOT sync this from
 #        upstream. Upstream's own LICENSE file is only the Apache-2.0
 #        header boilerplate + copyright line (17 lines), not the full
@@ -80,6 +97,10 @@ gh release upload <next-arail-tag> dist/aerollm-bundle/*.tar.gz dist/aerollm-bun
 #
 # 6. Run: pytest tests/test_aerollm_bundle_compliance.py
 #    (F10 drift assertion — arail_release must match the pinned tag)
+#
+# 7. Post-publish, on a Mac: a real-download install as an OUTSIDE user
+#    (an empty HOME, so ~/.cache/pmetal cannot supply the kernels), then a
+#    probe. See sprints/2026-12-17-queuellm-api-rename/MAC_RUNSHEET.md.
 ```
 
 Staleness is visible, not prevented: `./arailctl deep status` always

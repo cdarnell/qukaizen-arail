@@ -240,22 +240,81 @@ Expect `import: aerollm_api -> …` and version 1.0.0. Without the variable,
 
 ---
 
-## 3. WP5 / WP6 inputs (after S1 passes)
+## 3. WP5 and WP6 on the Mac (built in loop 4; ruling R5 = a + R5-k)
 
-The cloud session needs these to build and cut the bundle:
-- [ ] The S1 result table above, filled in.
-- [ ] The QueueLLM commit to bundle (the 1.2.0 wheel's commit, from G1/S1).
-- [ ] Confirmation that the ARAIL release tag is `v1.2.0` (ruling R2-a).
-- [ ] **Ruling R5** (ARCHITECTURE.md §10.3): install QueueLLM's own wheel (a, recommended) or
-  hand-install the package layout (b), and whether to add R5-k, "pin the kernels".
+### 3a. WP5: `deep rebuild` builds the 1.2.0 wheel
 
-After WP6 is built, the maintainer runs the producer, uploads the assets
-and runs the post-publish real-download E2E. Those steps are in
-`docs/releasing.md` and in `sprints/2026-08-05-arail-bundled-aerollm/SPRINT.md`
-§ "Post-publish verification".
+- [ ] Build from a 1.2.0 checkout. `$QLLM` on `main` will do; the
+  `/tmp/qllm-120` worktree from step 1 is pinned to 1.2.0 exactly:
+
+```bash
+cd "$ARAIL" && ARAIL_AEROLLM_REPO=/tmp/qllm-120 ./arailctl deep rebuild
+```
+
+Expected: `QueueLLM installed (source build 1.2.0, sha256 …)`.
+
+- [ ] Status. Expect `channel: source build — QueueLLM commit feae2a9`,
+  and `kernels: …/queuellm_api/mlx.metallib (beside the module; ARAIL set
+  PMETAL_METALLIB_PATH)`:
+
+```bash
+cd "$ARAIL" && ./arailctl deep status
+```
+
+- [ ] Probe as an outside user. Expect 5/5. The kernels come from the
+  module, not `~/.cache/pmetal`:
+
+```bash
+cd "$ARAIL" && HOME="$(mktemp -d)" ./arailctl deep probe
+```
+
+### 3b. WP6: cut and publish the `v1.2.0` bundle
+
+- [ ] Package the exact wheel from the index (from step 0), byte for byte:
+
+```bash
+cd "$ARAIL" && ARAIL_RELEASE_TAG=v1.2.0 QUEUELLM_WHEEL="$(ls /tmp/g1/queuellm_api-1.2.0-*.whl)" QUEUELLM_COMMIT=feae2a9b08b111fbbd7971041fd5eb2502a978fd bash scripts/package-aerollm-bundle.sh
+```
+
+(If `SECURITY.md` on QueueLLM `main` names a different upload commit, use
+that as `QUEUELLM_COMMIT`. Without G1, drop `QUEUELLM_WHEEL` and
+`QUEUELLM_COMMIT` and set `ARAIL_AEROLLM_REPO=/tmp/qllm-120` to build it
+instead.)
+
+- [ ] Publish the release and upload both files under the names the
+  producer wrote:
+
+```bash
+cd "$ARAIL" && gh release create v1.2.0 --repo cdarnell/qukaizen-arail --title "ARAIL v1.2.0" --notes "Bundled QueueLLM 1.2.0 (queuellm_api wheel)."
+```
+
+```bash
+cd "$ARAIL" && gh release upload v1.2.0 dist/aerollm-bundle/aerollm-api-v1.2.0-macos-arm64.tar.gz dist/aerollm-bundle/aerollm-api-v1.2.0-macos-arm64.tar.gz.sha256 --repo cdarnell/qukaizen-arail
+```
+
+- [ ] Paste the `.sha256` line and `dist/aerollm-bundle/stage/MANIFEST.json`
+  into the session:
+
+```bash
+cat "$ARAIL/dist/aerollm-bundle/aerollm-api-v1.2.0-macos-arm64.tar.gz.sha256" "$ARAIL/dist/aerollm-bundle/stage/MANIFEST.json"
+```
+
+The cloud session then opens the pin PR:
+- `pyproject.toml`: `aerollm_bundle_tag = "v1.2.0"`, the new
+  `aerollm_bundle_sha256`, and `aerollm_bundle_format = "wheel"`;
+- `THIRD-PARTY-LICENSES/aerollm/BUNDLE.json` from that MANIFEST;
+- the NOTICE refresh;
+- the frozen-surface test values that go with them.
+
+- [ ] After that PR merges: a real-download install as an outside user,
+  then a probe (the post-publish check of `docs/releasing.md` step 7):
+
+```bash
+python3 -m venv /tmp/s3 && /tmp/s3/bin/pip install -q -e "$ARAIL" && cd "$ARAIL" && HOME="$(mktemp -d)" PYTHON=/tmp/s3/bin/python ARAIL_AEROLLM_REPO=/nonexistent ./arailctl deep install && HOME="$(mktemp -d)" PYTHON=/tmp/s3/bin/python ./arailctl deep probe
+```
 
 ## Cleanup
 
 ```bash
-rm -rf /tmp/g1 /tmp/s1a /tmp/s1b /tmp/s1c /tmp/s1d && git -C "$QLLM" worktree remove /tmp/qllm-120
+rm -rf /tmp/g1 /tmp/s1a /tmp/s1b /tmp/s1c /tmp/s1d /tmp/s3 && git -C "$QLLM" worktree remove /tmp/qllm-120
 ```

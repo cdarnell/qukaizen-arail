@@ -1418,7 +1418,7 @@ def _owner_of(path: str) -> str:
     return "no install record"
 
 
-def import_target(dest: str) -> dict:
+def import_target(dest: str, *, package: bool = False) -> dict:
     """Would a file copied to *dest* be the one ``deep_module.load()`` loads? Nothing is imported.
 
     The module name comes from *dest*'s file name (``queuellm_api.abi3.so`` or
@@ -1427,7 +1427,13 @@ def import_target(dest: str) -> dict:
     ``{"free": False, "winner": <path>, "owner": <who put it there>}``: a package directory,
     another path entry, or a preferred module wins, and a copy at *dest* would never load.
     """
-    name = os.path.basename(dest).split(".", 1)[0]
+    if package:
+        # *dest* is a package directory (<site>/queuellm_api, the wheel's layout): the import resolves to
+        # its __init__.py, so that is the file the answer is about.
+        name = os.path.basename(os.path.normpath(dest))
+        dest = os.path.join(dest, "__init__.py")
+    else:
+        name = os.path.basename(dest).split(".", 1)[0]
     if name not in deep_module.MODULE_NAMES:
         name = deep_module.QUEUELLM_MODULE
     try:
@@ -1512,7 +1518,7 @@ def _status_lines(*, site_dir: Optional[Path], quiet_import: bool) -> list[str]:
     py = sys.executable or "python"
     if deep_module.loaded_name() is None and _find_spec_safe() is None:
         out.append(row("import", f"{_not_importable(py)} — run: ./arailctl deep install "
-                                 "(maintainers: deep rebuild needs a pre-rename checkout; "
+                                 "(maintainers: deep rebuild needs a QueueLLM checkout; "
                                  "deep update needs the private index)"))
         out.append(row("channel", "none"))
         out.append(row("generation", "not applicable — nothing is installed"))
@@ -1533,6 +1539,7 @@ def _status_lines(*, site_dir: Optional[Path], quiet_import: bool) -> list[str]:
         out.append(row("also", ", ".join(others) + " is installed and not loaded (the loader prefers "
                        f"{b.module}; ARAIL_DEEP_MODULE selects another)"))
     out.append(row("binary", b.native_path))
+    out.append(row("kernels", _kernels_text()))
     out.append(row("sha256", f"{b.sha256[:12]}… · {b.bytes} bytes · modified {b.mtime[:10]} · version {b.version}"))
     sh = shadowed(b.native_path)
     if not sh:
@@ -1547,6 +1554,19 @@ def _status_lines(*, site_dir: Optional[Path], quiet_import: bool) -> list[str]:
     out.append(row("generation", gen[0]))
     out.extend(cont + line for line in gen[1:])
     return out
+
+
+def _kernels_text() -> str:
+    """Where this process's MLX kernels come from (ruling R5-k, deep_module rule 5)."""
+    k = deep_module.kernel_pin()
+    if k.get("source") == "not-loaded":
+        k = deep_module.planned_kernels()
+    if k.get("source") == "colocated":
+        return f"{k['path']} (beside the module; ARAIL set {deep_module.KERNELS_ENV})"
+    if k.get("source") == "env":
+        return f"{k['path']} (from {deep_module.KERNELS_ENV}, set outside ARAIL)"
+    return ("not pinned: no mlx.metallib beside the module, so MLX takes ~/.cache/pmetal/lib/mlx.metallib "
+            "(whatever pmetal build ran last here); on a Mac that never built pmetal the first kernel fails")
 
 
 def _platlib() -> str:
@@ -1582,12 +1602,13 @@ class _stdout_to_stderr:
 
 _USAGE = """usage: python -m arail.deep_verdict status
        python -m arail.deep_verdict identity --json
-       python -m arail.deep_verdict target <dest>
+       python -m arail.deep_verdict target [--package] <dest>
        python -m arail.deep_verdict channel
 
 status    the import / binary / sha256 / shadowed / channel / generation lines of `deep status`
 identity  the binary this interpreter loads for QueueLLM (queuellm_api, else aerollm_api), as JSON (exit 1 if none)
 target    would a file copied to <dest> be the one the QueueLLM import loads? JSON; imports nothing
+          (`target --package <site>/queuellm_api`: the same for a package directory, the wheel's layout)
 channel   how the loaded binary got here, only when it can be proven (else `unknown - <reason>`)
 """
 
@@ -1606,6 +1627,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
     if args[0] == "target" and len(args) == 2:
         print(json.dumps(import_target(args[1])))
+        return 0
+    if args[0] == "target" and len(args) == 3 and args[1] == "--package":
+        print(json.dumps(import_target(args[2], package=True)))
         return 0
     if args[0] == "channel" and len(args) == 1:
         with _stdout_to_stderr():

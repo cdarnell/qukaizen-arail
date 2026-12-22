@@ -179,33 +179,22 @@ def test_producer_filename_matches_consumer_resolved_filename(tmp_path):
     """
     tag = "v9.9.9-regression-test"
 
-    # A minimal, clean, committed fake aeroLLM sibling repo.
-    fake_repo = tmp_path / "fake-aerollm"
-    (fake_repo / "crates" / "aerollm-api").mkdir(parents=True)
-    (fake_repo / "Cargo.toml").write_text('[workspace.package]\nversion = "0.0.0"\n')
-    (fake_repo / "LICENSE").write_text("Apache-2.0 stub\n")
-    (fake_repo / "NOTICE").write_text("AeroLLM NOTICE\n")
-    subprocess.run(["git", "init", "-q"], cwd=fake_repo, check=True)
-    subprocess.run(["git", "add", "-A"], cwd=fake_repo, check=True)
-    subprocess.run(
-        ["git", "-c", "user.email=t@t.com", "-c", "user.name=t", "commit", "-q", "-m", "init"],
-        cwd=fake_repo, check=True,
-    )
+    # A minimal, clean, committed fake QueueLLM checkout whose scripts/build-wheel.sh writes a wheel
+    # (queuellm-api-rename, ruling R5-a: the bundle carries QueueLLM's own wheel).
+    from tests.fakes.fake_queuellm_checkout import make_checkout
+    fake_repo = make_checkout(tmp_path / "fake-queuellm", "queuellm-api")
+    artifact = tmp_path / "artifact.bin"
+    artifact.write_bytes(bytes.fromhex("cffaedfe") + b"payload" * 20)
 
     # A committed THIRD-PARTY-LICENSES/aerollm/LICENSE for the producer to
     # copy from (real repo already has this; the fake repo above doesn't
     # need one since package-aerollm-bundle.sh reads it from REPO_ROOT).
 
-    # Fake `cargo` on PATH: writes a dummy .so where the real build would.
+    # Fake `cargo` on PATH: the producer only checks it is there; the stub build-wheel.sh does the work.
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir()
     fake_cargo = fake_bin / "cargo"
-    fake_cargo.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -euo pipefail\n"
-        'mkdir -p "$PWD/target/release"\n'
-        'touch "$PWD/target/release/libaerollm_api.dylib"\n'
-    )
+    fake_cargo.write_text("#!/usr/bin/env bash\nexit 0\n")
     fake_cargo.chmod(0o755)
 
     # Isolated output dir — this test MUST NEVER touch the real
@@ -221,6 +210,8 @@ def test_producer_filename_matches_consumer_resolved_filename(tmp_path):
         "ARAIL_RELEASE_TAG": tag,
         "OUT_DIR": str(out_dir),
         "PATH": f"{fake_bin}:{os.environ['PATH']}",
+        "FAKE_CARGO_LOG": str(tmp_path / "cargo.log"),
+        "FAKE_CARGO_ARTIFACT": str(artifact),
     }
     r = subprocess.run(
         ["bash", str(REPO / "scripts" / "package-aerollm-bundle.sh")],
@@ -266,13 +257,16 @@ def test_producer_filename_matches_consumer_resolved_filename(tmp_path):
 
 
 def test_package_script_refuses_dirty_worktree_without_allow_dirty(tmp_path, monkeypatch):
-    fake_repo = tmp_path / "fake-aerollm"
-    (fake_repo / "crates" / "aerollm-api").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q"], cwd=fake_repo, check=True)
-    (fake_repo / "dirty.txt").write_text("uncommitted\n")
+    from tests.fakes.fake_queuellm_checkout import make_checkout
+    fake_repo = make_checkout(tmp_path / "fake-queuellm", "queuellm-api", dirty=True)
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    (fake_bin / "cargo").write_text("#!/usr/bin/env bash\nexit 0\n")
+    (fake_bin / "cargo").chmod(0o755)
     env = {
         **os.environ, "NO_COLOR": "1", "ARAIL_AEROLLM_REPO": str(fake_repo),
-        "ARAIL_RELEASE_TAG": "vtest",
+        "ARAIL_RELEASE_TAG": "vtest", "OUT_DIR": str(tmp_path / "out"),
+        "PATH": f"{fake_bin}:{os.environ['PATH']}",
     }
     r = subprocess.run(
         ["bash", str(REPO / "scripts" / "package-aerollm-bundle.sh")],
@@ -286,8 +280,8 @@ def test_package_script_requires_release_tag(tmp_path):
     """Regression guard: ARAIL_RELEASE_TAG can't be silently defaulted —
     the output filename must be tied to an explicit release tag or B1's
     filename-mismatch failure mode can reappear silently."""
-    fake_repo = tmp_path / "fake-aerollm"
-    (fake_repo / "crates" / "aerollm-api").mkdir(parents=True)
+    fake_repo = tmp_path / "fake-queuellm"
+    (fake_repo / "crates" / "queuellm-api").mkdir(parents=True)
     subprocess.run(["git", "init", "-q"], cwd=fake_repo, check=True)
     env = {**os.environ, "NO_COLOR": "1", "ARAIL_AEROLLM_REPO": str(fake_repo)}
     env.pop("ARAIL_RELEASE_TAG", None)

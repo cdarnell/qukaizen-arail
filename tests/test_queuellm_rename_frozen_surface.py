@@ -30,9 +30,15 @@ QAR_BASE = "02fc6212bd6f52c74720711b3074fab662eec16f"   # sprint 2026-12-17-queu
 # Frozen tokens sprints/2026-12-17-queuellm-api-rename removes, per file, on purpose: the import
 # sites it routed through arail.deep_module (ARCHITECTURE.md §4.2), the pin sentence in CLAUDE.md,
 # and ARAIL_AEROLLM_REPO, which moved from AeroLLMBackend's error text into deep_module.REMEDY.
+# Loop 4 (rulings R3-a, R5-a): the source channel and the bundle producer no longer build the pre-rename
+# crate (`cargo build -p aerollm-api` → libaerollm_api.dylib → a bare aerollm_api.abi3.so); they use
+# QueueLLM's own wheel. Those build-command tokens go with it, in build-aerollm.sh,
+# package-aerollm-bundle.sh and docs/releasing.md.
 SPRINT_ALLOWED: dict[str, Counter] = {
     "CLAUDE.md": Counter({"aerollm-api": 1}),
-    "scripts/build-aerollm.sh": Counter({"aerollm_api": 12}),
+    "scripts/build-aerollm.sh": Counter({"aerollm_api": 12, "aerollm-api": 3, "libaerollm_api": 3}),
+    "scripts/package-aerollm-bundle.sh": Counter({"aerollm_api": 5, "aerollm-api": 2, "libaerollm_api": 3}),
+    "docs/releasing.md": Counter({"aerollm_api": 1}),
     "scripts/deep_honest_win.py": Counter({"aerollm_api": 2}),
     "scripts/setup.sh": Counter({"aerollm_api": 2}),
     "src/arail/deep_verdict.py": Counter({"aerollm_api": 5, "aerollm-api": 2}),
@@ -165,7 +171,7 @@ def test_qar_removes_only_module_and_dist_names_within_the_allowance():
             drift.append(f"{rel}: frozen tokens lost beyond the allowance: {dict(over)}")
     assert not drift, "\n".join(drift)
     for rel, allowed in SPRINT_ALLOWED.items():
-        assert set(allowed) <= {"aerollm_api", "aerollm-api", "ARAIL_AEROLLM_REPO"}, rel
+        assert set(allowed) <= {"aerollm_api", "aerollm-api", "libaerollm_api", "ARAIL_AEROLLM_REPO"}, rel
     assert "ARAIL_AEROLLM_REPO" in (ROOT / "src/arail/deep_module.py").read_text(), "it moved, not vanished"
 
 

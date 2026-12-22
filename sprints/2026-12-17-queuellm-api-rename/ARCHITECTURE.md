@@ -526,6 +526,8 @@ WP5/WP6 design comes back to the maintainer before it is built.
 
 ### 10.3 Ruling R5: how WP5/WP6 install the package layout
 
+**Ruling (2026-12-22): a, plus R5-k.** The maintainer answered "ok, keep going" to "install QueueLLM's own wheel, with the R5-k kernel pin?". The design is in §10.4.
+
 | Option | WP6 `deep install` | WP5 `deep rebuild` | Trade-off |
 |---|---|---|---|
 | **a. Install QueueLLM's own wheel (recommended)** | The ARAIL release `v1.2.0` carries QueueLLM's 1.2.0 wheel file (byte-identical to the private index's) plus its sha256. `deep install` downloads it, verifies the pin, then runs `pip install --no-index --no-deps <wheel>` | Run the sibling checkout's `scripts/build-wheel.sh`, then `pip install --force-reinstall --no-deps dist/<wheel>` | One layout on every channel, the one QueueLLM already tests. pip's RECORD gives provenance for free (`deep_verdict`'s pip channel). `package-aerollm-bundle.sh` shrinks to "attach the wheel plus LICENSE/NOTICE/BUNDLE.json". `deep status` would say "pip" for a bundle install unless the bundle marker is kept as well (keep it: R4-a) |
@@ -542,3 +544,41 @@ loads its library.
 
 Nothing in §4.4/§4.5 is built until R5 is decided. Step 1 of the run sheet
 confirms §10.2 on real hardware, but R5 does not have to wait for it.
+
+### 10.4 Design under R5-a + R5-k (built in loop 4)
+
+- **R5-k, in `arail.deep_module`.** Before `load()` imports a module, if
+  `PMETAL_METALLIB_PATH` is unset and an `mlx.metallib` sits next to that
+  module, the variable is set to that file's path. The module's directory
+  is found with `find_spec`, without importing. A value that is already
+  set is left alone: the user's choice wins. `kernel_pin()` reports what
+  happened, and `deep status` prints it on a `kernels:` line.
+- **WP5: `deep rebuild` (and `auto` with a checkout).**
+  - It now builds a checkout that has `crates/queuellm-api`, and refuses
+    the pre-rename crate (R3-a).
+  - It runs the checkout's own `scripts/build-wheel.sh` (cargo plus
+    `mlx.metallib`, the same wheel the index carries), checks the dylib for
+    the Metal-toolchain poison marker as before, then
+    `pip install --no-index --no-deps --force-reinstall <wheel>`.
+  - It checks that the file that loads is the wheel's `.so`, then writes
+    the build marker under its frozen name, `aerollm_api.build.json`, with
+    `crate: crates/queuellm-api` and the wheel's name.
+- **WP6: the bundle carries the wheel.**
+  - The tarball keeps its frozen name, `aerollm-api-<tag>-macos-arm64.tar.gz`
+    (R4-a). It holds `MANIFEST.json`, `LICENSE`, `NOTICE` and one
+    `queuellm_api-*.whl`.
+  - `MANIFEST.json` keeps `schema: arail.aerollm-bundle/v1` and its
+    existing keys. `sha256` is still the native `.so` digest, so
+    `runtime_provenance` and `deep_verdict` compare like with like. It adds
+    `format: "wheel"`, `wheel` and `wheel_sha256`.
+  - The producer (`package-aerollm-bundle.sh`) either runs the sibling's
+    `build-wheel.sh` or takes `QUEUELLM_WHEEL=<path>` (for example the
+    exact file from the private index, which keeps it byte-identical).
+  - The installer checks the tarball pin, then the wheel's digest against
+    MANIFEST, then the `.so` member inside the wheel against MANIFEST
+    `sha256`, then that the wheel contains `mlx.metallib`, `__init__.py`
+    and a Mach-O `.so`. Only then does it pip-install the wheel and write
+    the bundle marker.
+  - An older tarball without `format` (the v1.1.0 bare `.so`) still
+    installs the old way. The pin moves to `v1.2.0` only after the
+    maintainer uploads the asset, so `main` keeps working in between.

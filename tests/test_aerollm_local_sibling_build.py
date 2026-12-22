@@ -44,9 +44,9 @@ def test_build_fails_clearly_when_sibling_missing(tmp_path):
     )
     assert r.returncode == 1
     out = r.stdout + r.stderr
-    assert "No QueueLLM checkout at" in out and "crates/aerollm-api" in out
-    # Review B2: a clone of QueueLLM main has only the renamed crate, which this ARAIL refuses, so the
-    # message must not send anyone to clone it. It names the route that works without a checkout.
+    # queuellm-api-rename (R3-a): the source build needs crates/queuellm-api.
+    assert "No QueueLLM checkout at" in out and "crates/queuellm-api" in out
+    # Review B2: the message names the route that works without a checkout, not a clone.
     assert "./arailctl deep install" in out and "git clone" not in out
 
 
@@ -65,8 +65,11 @@ def test_no_maturin_develop_is_executed():
 
 def test_helper_supports_dev_cargo_and_release_pip():
     code = _noncomment(BUILD.read_text())
-    # Dev channel still builds from source via cargo.
-    assert "cargo build --release -p aerollm-api" in code
+    # Dev channel builds from source with the checkout's own scripts/build-wheel.sh (cargo + mlx.metallib,
+    # rulings R3-a/R5-a), then pip-installs that wheel from the local file only.
+    assert "bash scripts/build-wheel.sh" in code
+    assert 'pip install --no-index --no-deps --force-reinstall "$1"' in code
+    assert "cargo build --release -p aerollm-api" not in code
     # Release channel pip-installs the published wheel from the self-hosted index.
     assert "pip install" in code
     assert "pypi.qukaizen.com" in code
