@@ -4,7 +4,7 @@
 **Started:** 2026-12-17
 **Product:** arail
 **Branch:** qukaizen/upbeat-clarke-k1z975 (cut from origin/main 02fc621)
-**Status:** Loops 1–4 merged (#217, #218, #219). Loop 5 (2026-12-23, on the Mac): the design is confirmed (the 1.2.0 wheel layout passed 5/5 as an outside user). QueueLLM's build needed a linker fix for macOS 27.2: cdarnell/qukaizen-queuellm#401, verified. **Next:** merge #401 → build and upload 1.2.0 to the index (QueueLLM) → §3a/§3b from a checkout with #401 → the pin PR → the post-publish check.
+**Status:** Loops 1–4 merged (#217, #218, #219). Loop 5 (2026-12-23, on the Mac): the design is confirmed (the 1.2.0 wheel layout passed 5/5 as an outside user). QueueLLM's build needed a fix for macOS 27.2: Rust's release strip misaligns the extension. That is cdarnell/qukaizen-queuellm#401, verified up to import; a probe on the final wheel is still to do. **Next:** merge #401 → build and upload 1.2.0 to the index (QueueLLM) → §3a/§3b from a checkout with #401 → the pin PR → the post-publish check.
 
 ## Task
 
@@ -87,4 +87,4 @@ all four recommendations.
 | 2026-12-21 | The run sheet's S1 now probes with an empty `HOME` | Otherwise `~/.cache/pmetal` makes every layout pass on the maintainer's Mac and proves nothing about outside users |
 | 2026-12-22 | **Ruling R5 = a + R5-k** ("ok keep going" to "install QueueLLM's own wheel, with the R5-k kernel pin?") | ARCHITECTURE.md §10.3–§10.4. Loop 4 builds R5-k, WP5 and the WP6 code. The `v1.2.0` pin waits for the maintainer to build and upload the asset |
 | 2026-12-23 | The maintainer allowed this session to use `~/ProJects` on M5MB36 (Remote Control). S1 and the build ran there | BUILD_LOG loop 5 |
-| 2026-12-23 | The maintainer approved a QueueLLM PR for the macOS 27.2 linker problem: chained fixups, `macosx_12_0` tag | cdarnell/qukaizen-queuellm#401. It blocks the 1.2.0 upload and the `v1.2.0` bundle |
+| 2026-12-23 | The maintainer approved a QueueLLM PR for the macOS 27.2 load failure. The first attempt, chained fixups, was disproved by its own CI. The fix: `strip = "none"` for `queuellm-api`, tag unchanged | cdarnell/qukaizen-queuellm#401. It blocks the 1.2.0 upload and the `v1.2.0` bundle |

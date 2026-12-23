@@ -520,11 +520,11 @@ ran there. The scratch locations were `/tmp/qllm-120` (a worktree at 1.2.0,
    |---|---|
    | Not stale artifacts | `CARGO_TARGET_DIR` unset; the dylib (Dec 22 22:16) came from a cold build, and the pmetal cache was written at 22:15 |
    | The string pool is misaligned | `LC_SYMTAB stroff` 19,744,132 = 0x12D4584 (4 mod 8) |
-   | Not Rust's strip | a tiny cdylib with default strip and with strip off: both load; re-running Xcode `strip -S` / `-x` on copies keeps it misaligned |
+   | ~~Not Rust's strip~~ (wrong, see step 6) | a tiny cdylib with default strip and with strip off: both load (its count was even); re-running Xcode `strip -S` / `-x` on copies keeps it misaligned (the pad was already gone) |
    | Both Xcode 27 linkers do it | relinked with the CLT `ld-27106.1` (`LC_BUILD_VERSION` tool ld 27106.1): same offset. The original was `ld-27200`, linker-signed |
    | The old linker did not | the live lab's `aerollm_api.abi3.so` (Sep 24, ld **1267.0**): stroff 0x122D2E0 (aligned), loads |
    | Same fixup format | both use `LC_DYLD_INFO_ONLY` |
-   | Chained fixups fix it | `cargo rustc -p queuellm-api --features extension-module --lib -- -C link-arg=-Wl,-fixup_chains`: `LC_DYLD_CHAINED_FIXUPS`, stroff 0x12D5998 (aligned), loads |
+   | ~~Chained fixups fix it~~ (luck, see step 6) | `cargo rustc -p queuellm-api --features extension-module --lib -- -C link-arg=-Wl,-fixup_chains`: `LC_DYLD_CHAINED_FIXUPS`, stroff 0x12D5998 (aligned), loads |
 
    Things that did not work and were reverted: building with
    `DEVELOPER_DIR` set to the CLT (QueueLLM's build script requires Xcode's
@@ -539,7 +539,8 @@ ran there. The scratch locations were `/tmp/qllm-120` (a worktree at 1.2.0,
      ARAIL_MODELS_DIR=…/arail-buddy-wt/lab/models ./arailctl deep probe`:
      **5/5**, median 11.2 s (Qwen3-30B-A3B-Instruct-2507-4bit, 16.0 GiB,
      ring depth 4). The verdict was recorded in the test lab only.
-5. **The fix in QueueLLM:** cdarnell/qukaizen-queuellm#401.
+5. **The first fix in QueueLLM** (superseded by step 6):
+   cdarnell/qukaizen-queuellm#401, first commit.
    - `build.rs` emits `cargo:rustc-link-arg-cdylib=-Wl,-fixup_chains` on
      macOS.
    - The wheel is tagged `cp39-abi3-macosx_12_0_arm64`.
@@ -552,6 +553,45 @@ ran there. The scratch locations were `/tmp/qllm-120` (a worktree at 1.2.0,
      byte-identical to the ones that passed 5/5 in step 4.
    - Linux: fmt, check and clippy `-D warnings` on `queuellm-api` are
      clean.
-6. **ARAIL changes in this loop:** docs only (`docs/releasing.md`: the
-   `macosx_12_0` wheel name and the #401 requirement), ARCHITECTURE §10.5,
-   SPRINT.md, MAC_RUNSHEET.md.
+6. **CI disproved step 5; the real cause is Rust's strip.**
+   - **The CI failure.** #401's `install-smoke` job, on the same Mac's
+     runner, built the merge commit with the chained-fixups flag. The
+     import still failed, at `fileOffset=0x012D59D4`.
+   - **The layout.** In every Rust build here, the string pool starts right
+     after the indirect symbol table (`stroff = indirectsymoff +
+     4·nindirectsyms`). So its alignment is the parity of that count:
+     - 1.2.0 without chained fixups: 943 entries, misaligned;
+     - with chained fixups: 940, aligned;
+     - the September binary: 930, aligned.
+   - **Plain C pads.** Plain C dylibs from the same `ld-27200`, with odd
+     counts (3 to 11), keep a 4-byte pad, so the linker pads. Xcode's
+     `strip -S` / `-x` keep that pad.
+   - **The proof.** Relinking 1.2.0 with `cargo rustc … -- -C strip=none`
+     gave 943 entries, a 4-byte pad, an aligned pool, and `dlopen OK`.
+     With `-C strip=debuginfo` (the release default): 943 entries, no pad,
+     misaligned. rustc's own post-link strip drops the pad.
+   - **What else was ruled out:**
+     - `ld -ld_classic` is gone in `ld-27200`;
+     - `rust-objcopy` copies LINKEDIT as it is;
+     - `rust-lld` can't read the Xcode 27.3 SDK's `.tbd` files ("unknown
+       architecture").
+     - On the way, lld reported that `onig_sys` objects target macOS 27.3
+       and `pmetal-mlx-sys` 14.0, so the `macosx_11_0` wheel tag likely
+       overstates what the wheel supports. That is a QueueLLM finding,
+       noted on #401.
+   - **The fix.** #401's second commit sets
+     `[profile.release.package.queuellm-api] strip = "none"` and reverts
+     the flag and the tag.
+   - **Verified on `/tmp/qllm-120`** (patch sha256 `6879ad04…` on both
+     ends, plus main's `queuellm-api/src/lib.rs`):
+     - CI's exact `cargo build --locked --release -p queuellm-api --features
+       extension-module` gives 943 entries, aligned, `dlopen OK`;
+     - `build-wheel.sh` gives `smoke OK: 1.2.0`, wheel sha256 `ec75be78…`;
+     - `pip install` into a fresh venv `/tmp/s1c`, then `import
+       queuellm_api`: 1.2.0.
+   - **Not yet run:** `deep probe` on that venv refused to start: 15.7 GiB
+     available, 18.0 GiB needed. It was not forced, to keep the Mac out of
+     swap. It still needs a run on the final wheel.
+7. **ARAIL changes in this loop:** docs only:
+   - `docs/releasing.md`: a wheel built with #401;
+   - ARCHITECTURE §10.5, SPRINT.md and MAC_RUNSHEET.md.

@@ -583,7 +583,7 @@ confirms §10.2 on real hardware, but R5 does not have to wait for it.
     installs the old way. The pin moves to `v1.2.0` only after the
     maintainer uploads the asset, so `main` keeps working in between.
 
-### 10.5 S1 on the Mac (2026-12-23): the kernels finding holds; a linker problem blocked the build
+### 10.5 S1 on the Mac (2026-12-23): the kernels finding holds; Rust's strip blocked the build
 
 These were run on the maintainer's M5 Max (macOS 27.2.1, Xcode 27.3) from this
 cloud session, through Remote Control. The full log is in BUILD_LOG loop 5.
@@ -595,17 +595,23 @@ cloud session, through Remote Control. The full log is in BUILD_LOG loop 5.
 - **A blocker outside ARAIL.** On that toolchain, QueueLLM's own
   `build-wheel.sh` produced a `.so` that dyld refuses: `mis-aligned LINKEDIT
   string pool`.
-  - Cause: the Xcode 27 linkers (`ld-27106.1`, `ld-27200`) leave the
-    classic `LC_DYLD_INFO_ONLY` string pool 4-byte aligned. That layout
-    comes from Rust's default deployment target, 11.0, together with
-    `-undefined dynamic_lookup`. The September binary from `ld-1267` is
-    aligned and still loads.
-  - Fix: link with chained fixups, `-Wl,-fixup_chains`, cdylib-only. The
-    wheel then needs macOS 12, so it is tagged `macosx_12_0`.
-  - This is cdarnell/qukaizen-queuellm#401. It also blocks the 1.2.0
-    upload to the private index.
-  - The wheel built by the fixed `build.rs` is byte-identical (`.so` and
-    `mlx.metallib`) to the build that passed 5/5.
+  - Cause: Rust's release default, `strip = "debuginfo"`. rustc's
+    post-link `strip -S` drops the 4-byte pad the linker puts before the
+    LINKEDIT string pool. A build whose indirect symbol table has an odd
+    number of entries (1.2.0: 943) then has a misaligned pool. A build with
+    an even count loads either way; the September binary has 930.
+  - Fix: `strip = "none"` for `queuellm-api` only. The wheel tag stays
+    `macosx_11_0`. This is cdarnell/qukaizen-queuellm#401, and it also
+    blocks the 1.2.0 upload to the private index.
+  - The first version of #401 linked with chained fixups. That passed
+    here only because it happened to give an even count (940). The PR's
+    own `install-smoke` CI job then failed with an odd count, which is how
+    the real cause was found (BUILD_LOG loop 5, step 6).
+  - With the fix, `build-wheel.sh` passes its smoke test, and the wheel
+    pip-installs and imports in a fresh venv.
+  - The 5/5 generation run was on the chained-fixups build: the same code
+    with a different link. A probe on the final wheel is still to do; it
+    refused to start for lack of free memory (15.7 of 18 GiB).
 - **Consequence for WP5/WP6.** No ARAIL code change. `deep rebuild` and the
   bundle producer both run QueueLLM's `build-wheel.sh`, so they need a
   QueueLLM checkout that includes #401. The `v1.2.0` bundle must be built
