@@ -157,6 +157,8 @@ def test_status_says_which_module_loaded_and_names_the_other(tmp_path, monkeypat
     assert "queuellm_api -> " in imp
     also = next(line for line in lines if line.strip().startswith("also:"))
     assert "aerollm_api is installed and not loaded" in also
+    kernels = next(line for line in lines if line.strip().startswith("kernels:"))
+    assert "not pinned" in kernels and "~/.cache/pmetal" in kernels
     chan = next(line for line in lines if line.strip().startswith("channel:"))
     assert "queuellm-api 1.2.0" in chan
     assert "aerollm_api" not in sys.modules, "status must not import the second runtime"
@@ -260,6 +262,8 @@ def _wheel(out: Path, module: str, dist: str, version: str) -> Path:
     files = {
         f"{module}/__init__.py": _INIT.format(version=version).encode(),
         f"{module}/_native.abi3.so": (module + version).encode() * 40,
+        # QueueLLM 1.2.0's wheel ships its kernels beside the .so (ARCHITECTURE.md §10); 1.0.0 did not.
+        **({f"{module}/mlx.metallib": b"kernels-" + version.encode()} if module == "queuellm_api" else {}),
         f"{module}-{version}.dist-info/METADATA":
             f"Metadata-Version: 2.1\nName: {dist}\nVersion: {version}\n".encode(),
         f"{module}-{version}.dist-info/WHEEL":
@@ -348,6 +352,8 @@ def test_install_2_update_over_an_aerollm_api_1_0_0_lab(local_index, venv, tmp_p
                             env={**os.environ, "PYTHONPATH": str(SRC), "ARAIL_DEEP_STATE_DIR": str(tmp_path / "deep")},
                             capture_output=True, text=True, timeout=60)
     assert "queuellm_api -> " in status.stdout and "aerollm_api is installed and not loaded" in status.stdout
+    kernels = next(ln for ln in status.stdout.splitlines() if ln.strip().startswith("kernels:"))
+    assert "queuellm_api/mlx.metallib (beside the module; ARAIL set PMETAL_METALLIB_PATH)" in kernels
     assert "never tested on this binary" in status.stdout, "a new binary starts untested, by design"
 
 

@@ -1,9 +1,16 @@
 """scripts/build-aerollm.sh tells the truth.
 
 C7 and F5 of sprints/2026-10-29-arail-deep-honest/ARCHITECTURE.md. Tests S1 to S11 are named for the
-architecture's list. Each runs the real script against a throwaway venv (no pip), a fake ``cargo`` on
-PATH that records its argv and writes an artifact, and a tiny import hook that lets a dummy file named
-aerollm_api.abi3.so act as the native module, so identity and the sha256 check work with no compiled code.
+architecture's list. Each runs the real script against a throwaway venv, a fake ``cargo`` on PATH, and a
+tiny import hook that lets a dummy file act as the native module, so identity and the sha256 check work
+with no compiled code.
+
+Migrated by sprints/2026-12-17-queuellm-api-rename (rulings R3-a, R5-a; BUILD_LOG.md loop 4): the source
+channel now builds a checkout's ``crates/queuellm-api`` with that checkout's own ``scripts/build-wheel.sh``
+and pip-installs the wheel, and it refuses the pre-rename crate. The source-build scenarios (S1-S8, N4,
+M4) run against tests/fakes/fake_queuellm_checkout.py, in a venv with pip, and assert the same properties
+under that contract. The bundle scenarios (S11, W1, F7, QA-8) are for the bare-.so bundle, which is
+unchanged.
 """
 from __future__ import annotations
 
@@ -17,6 +24,8 @@ import tarfile
 from pathlib import Path
 
 import pytest
+
+from tests.fakes.fake_queuellm_checkout import make_checkout
 
 REPO = Path(__file__).resolve().parents[1]
 BUILD = REPO / "scripts" / "build-aerollm.sh"
@@ -81,10 +90,10 @@ def sha(b: bytes) -> str:
 class Env:
     """One scenario: a venv, its site dir, an optional checkout and a fake cargo."""
 
-    def __init__(self, tmp: Path) -> None:
+    def __init__(self, tmp: Path, *, pip: bool = False) -> None:
         self.tmp = tmp
         venv = tmp / "venv"
-        subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+        subprocess.run([sys.executable, "-m", "venv", *(() if pip else ("--without-pip",)), str(venv)], check=True)
         self.py = venv / "bin" / "python"
         self.site = Path(subprocess.check_output(
             [str(self.py), "-c", "import sysconfig; print(sysconfig.get_path('platlib'))"], text=True).strip())
@@ -101,19 +110,10 @@ class Env:
         self.tmpdir.mkdir()
 
     # -- fixtures ---------------------------------------------------------
-    def checkout(self, crate: "str | None", *, git: bool = True, dirty: bool = False) -> Path:
-        self.repo.mkdir()
-        (self.repo / ".gitignore").write_text("target/\n")        # a real checkout ignores cargo's output
-        if crate:
-            (self.repo / "crates" / crate).mkdir(parents=True)
-            (self.repo / "crates" / crate / "Cargo.toml").write_text("[package]\nname = \"x\"\n")
-        if git:
-            for cmd in (["init", "-q"], ["add", "-A"],
-                        ["-c", "user.email=t@t.test", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i"]):
-                subprocess.run(["git", *cmd], cwd=self.repo, check=True, capture_output=True)
-            if dirty:
-                (self.repo / "uncommitted.txt").write_text("x\n")
-        return self.repo
+    def checkout(self, crate: "str | None", *, git: bool = True, dirty: bool = False,
+                 build_script: bool = True) -> Path:
+        """A QueueLLM checkout: crates/queuellm-api (with a stub scripts/build-wheel.sh), aerollm-api, or neither."""
+        return make_checkout(self.repo, crate, git=git, dirty=dirty, build_script=build_script)
 
     def head(self) -> str:
         return subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "HEAD"], text=True).strip()
@@ -169,6 +169,16 @@ def env(tmp_path):
     return Env(tmp_path)
 
 
+@pytest.fixture
+def penv(tmp_path):
+    """A scenario whose venv has pip: the source channel pip-installs the wheel it builds."""
+    return Env(tmp_path, pip=True)
+
+
+def pkg_so(env: Env) -> Path:
+    return env.site / "queuellm_api" / "queuellm_api.abi3.so"
+
+
 def out(r: subprocess.CompletedProcess) -> str:
     return r.stdout + r.stderr
 
@@ -182,10 +192,9 @@ def test_s1_no_checkout_gets_the_true_message(env):
     assert f"No QueueLLM checkout at {env.repo}." in text
     # Review M5: a checkout that is somewhere else is still a route, and ARAIL_AEROLLM_REPO is how it is named.
     assert "A checkout elsewhere: set ARAIL_AEROLLM_REPO." in text
-    # Review B2: a clone of QueueLLM has only the renamed crate, which this ARAIL refuses, so the hint
-    # must not send anyone to clone it. The route that works without a checkout is the prebuilt one.
-    assert ("A source build here needs a checkout that still has crates/aerollm-api; QueueLLM main has the "
-            "renamed crates/queuellm-api, which this ARAIL refuses. Nothing was built or installed.") in text
+    # queuellm-api-rename (R3-a): a source build needs crates/queuellm-api, QueueLLM 1.2.0 or later.
+    assert ("A source build here needs a QueueLLM checkout with crates/queuellm-api (QueueLLM 1.2.0 or later). "
+            "Nothing was built or installed.") in text
     assert "For the prebuilt QueueLLM: ./arailctl deep install." in text
     assert "git clone" not in text and "deep update" not in text
     assert "No QueueLLM sibling repo" not in text
@@ -194,16 +203,17 @@ def test_s1_no_checkout_gets_the_true_message(env):
 
 # ── S2, S3: a checkout this ARAIL cannot build ─────────────────────────────
 
-def test_s2_the_renamed_crate_is_refused_with_the_true_reason(env):
-    env.checkout("queuellm-api")
+def test_s2_the_pre_rename_crate_is_refused_with_the_true_reason(env):
+    env.checkout("aerollm-api")
     before = env.listing()
     r = env.run("build")
     assert r.returncode == 1
     text = out(r)
-    assert (f"{env.repo} has the renamed crate crates/queuellm-api (module queuellm_api). This ARAIL can build only "
-            "the pre-rename crate crates/aerollm-api, so deep rebuild stops here. Nothing was built or installed.") in text
-    assert "For the prebuilt QueueLLM: ./arailctl deep install." in text
-    assert not env.cargo_ran(), "cargo is never invoked for the renamed crate"
+    assert (f"{env.repo} has only the pre-rename crate crates/aerollm-api (QueueLLM 1.0.x). This ARAIL builds "
+            "crates/queuellm-api (QueueLLM 1.2.0 or later), so deep rebuild stops here. Nothing was built or "
+            "installed.") in text
+    assert f"Update that checkout (git -C {env.repo} pull), or for the prebuilt QueueLLM: ./arailctl deep install." in text
+    assert not env.cargo_ran(), "nothing is built for the pre-rename crate"
     assert env.listing() == before, "SEC5: a refused install leaves the site dir identical"
     assert "No QueueLLM sibling repo" not in text
 
@@ -213,200 +223,217 @@ def test_s3_a_checkout_with_neither_crate_is_refused(env):
     before = env.listing()
     r = env.run("build")
     assert r.returncode == 1
-    assert (f"{env.repo} has neither crates/aerollm-api nor crates/queuellm-api, so it is not a QueueLLM checkout "
+    assert (f"{env.repo} has neither crates/queuellm-api nor crates/aerollm-api, so it is not a QueueLLM checkout "
             "this ARAIL can build. Nothing was built or installed.") in out(r)
     assert not env.cargo_ran() and env.listing() == before
 
 
-# ── S4: a copy the import would never load ─────────────────────────────────
-
-def test_s4_a_pip_owned_package_shadows_the_copy_so_nothing_is_built_or_copied(env):
-    env.checkout("aerollm-api")
-    init = env.pip_owned_package()
+def test_s3b_a_checkout_without_the_wheel_script_is_refused(env):
+    env.checkout("queuellm-api", build_script=False)
     before = env.listing()
     r = env.run("build")
     assert r.returncode == 1
-    text = out(r)
-    assert (f"import aerollm_api in {env.py} loads {init} (pip package aerollm-api 0.1.0, editable from "
-            f"file:///Users/someone/src/aerollm/crates/aerollm-api). A copy at {env.site}/aerollm_api.abi3.so "
-            "would never load. Nothing was installed.") in text
-    assert f"remove that first, for example: {env.py} -m pip uninstall aerollm-api (this changes your venv)." in text
-    assert env.listing() == before, "SEC5: nothing copied"
-    assert not env.cargo_ran(), "the check runs before the minutes-long build, not after"
+    assert (f"{env.repo} has crates/queuellm-api but no scripts/build-wheel.sh, which builds the wheel this ARAIL "
+            "installs. Nothing was built or installed.") in out(r)
+    assert not env.cargo_ran() and env.listing() == before
 
 
-def test_s4_the_owner_is_named_only_as_far_as_it_can_be_proven(env, tmp_path):
-    env.checkout("aerollm-api")
-    init = env.pip_owned_package(record=False)
-    assert "(no install record)" in out(env.run("build"))
-    # a package that comes from a PYTHONPATH entry
+# ── S4: a package the import would never load ──────────────────────────────
+
+def test_s4_a_package_on_pythonpath_shadows_the_install_so_nothing_is_built(penv, tmp_path):
+    penv.checkout("queuellm-api")
     other = tmp_path / "elsewhere"
-    (other / "aerollm_api").mkdir(parents=True)
-    (other / "aerollm_api" / "__init__.py").write_text("")
-    init.unlink()
-    (env.site / "aerollm_api").rmdir()
-    r = env.run("build", PYTHONPATH=other)
-    assert r.returncode == 1 and f"loads {other}/aerollm_api/__init__.py (a PYTHONPATH entry)" in out(r)
+    (other / "queuellm_api").mkdir(parents=True)
+    (other / "queuellm_api" / "__init__.py").write_text("")
+    before = penv.listing()
+    r = penv.run("build", PYTHONPATH=other)
+    assert r.returncode == 1
+    text = out(r)
+    assert (f"import queuellm_api in {penv.py} loads {other}/queuellm_api/__init__.py (a PYTHONPATH entry). "
+            f"A copy at {penv.site}/queuellm_api would never load. Nothing was installed.") in text
+    assert penv.listing() == before, "SEC5: nothing installed"
+    assert not penv.cargo_ran(), "the check runs before the minutes-long build, not after"
+
+
+def test_s4_a_pip_install_in_the_same_site_is_replaced_not_refused(penv):
+    """deep update's queuellm-api in this venv is where the new wheel goes: pip replaces it."""
+    penv.checkout("queuellm-api")
+    assert penv.run("build").returncode == 0                        # a first install, by pip
+    penv.artifact.write_bytes(b"A-NEWER-BUILD\n" * 150)
+    r = penv.run("build")
+    assert r.returncode == 0, out(r)
+    assert pkg_so(penv).read_bytes() == b"A-NEWER-BUILD\n" * 150
 
 
 # ── S5: a poisoned build ───────────────────────────────────────────────────
 
-def test_s5_an_artifact_with_the_metal_error_marker_is_refused(env):
-    env.checkout("aerollm-api")
-    env.artifact.write_bytes(POISONED)
-    before = env.listing()
-    r = env.run("build")
+def test_s5_an_artifact_with_the_metal_error_marker_is_refused(penv):
+    penv.checkout("queuellm-api")
+    penv.artifact.write_bytes(POISONED)
+    before = penv.listing()
+    r = penv.run("build")
     assert r.returncode == 1
     assert ("The build carries the Metal toolchain error marker (downloadComponent). It would fail at runtime. "
             "Not installed. See QueueLLM docs/self-hosted-runner-setup.md.") in out(r)
-    assert env.cargo_ran()
-    assert env.listing() == before and not (env.site / "aerollm_api.abi3.so").exists()
+    assert penv.cargo_ran()
+    assert penv.listing() == before and not pkg_so(penv).exists()
 
 
-def test_n4_a_checkout_git_cannot_read_is_not_written_as_clean(env):
+def test_s5b_a_wheel_without_its_kernels_is_refused(penv):
+    """A bare .so is not enough: MLX finds mlx.metallib beside the binary only (ARCHITECTURE.md §10)."""
+    penv.checkout("queuellm-api")
+    before = penv.listing()
+    r = penv.run("build", FAKE_WHEEL_NO_METALLIB="1")
+    assert r.returncode == 1
+    assert "queuellm_api-1.2.0-py3-none-any.whl: the wheel lacks queuellm_api/mlx.metallib. Nothing was installed." in out(r)
+    assert penv.listing() == before
+
+
+def test_s5c_a_failed_build_or_a_build_that_names_no_wheel_installs_nothing(penv):
+    penv.checkout("queuellm-api")
+    before = penv.listing()
+    r = penv.run("build", FAKE_WHEEL_FAIL="1")
+    assert r.returncode == 1 and "QueueLLM's scripts/build-wheel.sh failed (output above). Nothing was installed." in out(r)
+    r = penv.run("build", FAKE_WHEEL_SILENT="1")
+    assert r.returncode == 1 and "named no wheel file (expected a 'Packaged: <path>' line)" in out(r)
+    assert penv.listing() == before
+
+
+def test_n4_a_checkout_git_cannot_read_is_not_written_as_clean(penv):
     """Review N4. queuellm_dirty was false when git status failed, which claims a clean tree on no evidence."""
-    env.checkout("aerollm-api", git=False)              # a folder, not a repository
-    env.fake_importer()
-    r = env.run("build")
+    penv.checkout("queuellm-api", git=False)            # a folder, not a repository
+    r = penv.run("build")
     assert r.returncode == 0, out(r)
-    marker = json.loads((env.site / "aerollm_api.build.json").read_text())
+    marker = json.loads((penv.site / "aerollm_api.build.json").read_text())
     assert marker["queuellm_commit"] == "unknown" and marker["queuellm_dirty"] is None
 
 
-def test_m4_a_plain_folder_inside_another_repository_does_not_get_that_repositorys_commit(env):
+def test_m4_a_plain_folder_inside_another_repository_does_not_get_that_repositorys_commit(penv):
     """Review M4. git answers for the repository that contains the folder it is asked about. The default
     checkout path sits under ~/ProJects, which is a repository, so a checkout that is only a folder was
     recorded with the PARENT's commit and tree state. This runs with git able to find the parent (the
     default environment of these tests sets GIT_CEILING_DIRECTORIES, which hides the case)."""
-    outer = env.tmp / "outer"
+    outer = penv.tmp / "outer"
     outer.mkdir()
     for cmd in (["init", "-q"], ["-c", "user.email=t@t.test", "-c", "user.name=t", "commit", "-q", "--allow-empty",
                                  "-m", "the outer repository"]):
         subprocess.run(["git", *cmd], cwd=outer, check=True, capture_output=True)
     outer_head = subprocess.check_output(["git", "-C", str(outer), "rev-parse", "HEAD"], text=True).strip()
-    env.repo = outer / "queuellm"
-    env.checkout("aerollm-api", git=False)              # a plain folder, inside a repository
-    env.fake_importer()
-    r = env.run("build", GIT_CEILING_DIRECTORIES=None)
+    penv.repo = outer / "queuellm"
+    penv.checkout("queuellm-api", git=False)            # a plain folder, inside a repository
+    r = penv.run("build", GIT_CEILING_DIRECTORIES=None)
     assert r.returncode == 0, out(r)
-    marker = json.loads((env.site / "aerollm_api.build.json").read_text())
+    marker = json.loads((penv.site / "aerollm_api.build.json").read_text())
     assert marker["queuellm_commit"] == "unknown" and marker["queuellm_dirty"] is None
     assert outer_head not in json.dumps(marker)
-    st = env.run("status", GIT_CEILING_DIRECTORIES=None)
+    st = penv.run("status", GIT_CEILING_DIRECTORIES=None)
     assert re.search(r"channel:\s+source build — QueueLLM commit unknown, tree state unknown", st.stdout), st.stdout
 
 
-def test_m4_a_symlink_to_a_checkout_still_records_the_real_repositorys_commit(env):
+def test_m4_a_symlink_to_a_checkout_still_records_the_real_repositorys_commit(penv):
     """The compat symlink qukaizen-aerollm points at qukaizen-queuellm. git reports the real path of the
     repository, so the folder it is compared with must be the real path too."""
-    env.checkout("aerollm-api")
-    link = env.tmp / "qukaizen-aerollm"
-    link.symlink_to(env.repo, target_is_directory=True)
-    env.fake_importer()
-    r = env.run("build", ARAIL_AEROLLM_REPO=link, GIT_CEILING_DIRECTORIES=None)
+    penv.checkout("queuellm-api")
+    link = penv.tmp / "qukaizen-aerollm"
+    link.symlink_to(penv.repo, target_is_directory=True)
+    r = penv.run("build", ARAIL_AEROLLM_REPO=link, GIT_CEILING_DIRECTORIES=None)
     assert r.returncode == 0, out(r)
-    marker = json.loads((env.site / "aerollm_api.build.json").read_text())
-    assert marker["queuellm_commit"] == env.head() and marker["queuellm_dirty"] is False
-    (env.repo / "uncommitted.txt").write_text("x\n")
-    env.fake_importer()
-    assert env.run("build", ARAIL_AEROLLM_REPO=link, GIT_CEILING_DIRECTORIES=None).returncode == 0
-    assert json.loads((env.site / "aerollm_api.build.json").read_text())["queuellm_dirty"] is True
+    marker = json.loads((penv.site / "aerollm_api.build.json").read_text())
+    assert marker["queuellm_commit"] == penv.head() and marker["queuellm_dirty"] is False
+    (penv.repo / "uncommitted.txt").write_text("x\n")
+    assert penv.run("build", ARAIL_AEROLLM_REPO=link, GIT_CEILING_DIRECTORIES=None).returncode == 0
+    assert json.loads((penv.site / "aerollm_api.build.json").read_text())["queuellm_dirty"] is True
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-000 file")
-def test_n3_an_artifact_the_marker_check_cannot_read_is_refused_not_passed(env):
-    """Review N3. When grep itself fails, it prints nothing; the script treated "nothing" as a count of 0
-    and went on to install a build it had not checked."""
-    env.checkout("aerollm-api")
-    before = env.listing()
-    r = env.run("build", FAKE_CARGO_UNREADABLE="1")
-    built = env.repo / "target" / "release" / "libaerollm_api.dylib"
-    try:
-        assert r.returncode == 1, out(r)
-        assert (f"Could not read {built} to check it for the Metal toolchain error marker (downloadComponent). "
-                "Not installed.") in out(r)
-        assert "installed (source build" not in out(r)
-        assert env.listing() == before and not (env.site / "aerollm_api.abi3.so").exists()
-    finally:
-        built.chmod(0o644)
+# Review N3 (an artifact grep cannot read) no longer has a path: the .so that is checked is the one inside
+# the wheel, which this script itself writes to a temp file it can read. refuse_poisoned() keeps the
+# fail-closed branch for an unreadable file.
 
 
 # ── S6: a good build is installed, verified and recorded ───────────────────
 
-def test_s6_a_good_build_is_installed_by_sha256_and_leaves_a_build_marker(env):
-    env.checkout("aerollm-api")
-    env.fake_importer()
-    r = env.run("build")
+def test_s6_a_good_build_is_installed_by_sha256_and_leaves_a_build_marker(penv):
+    penv.checkout("queuellm-api")
+    r = penv.run("build")
     assert r.returncode == 0, out(r)
     digest = sha(GOOD)
-    assert (f"QueueLLM installed (source build, sha256 {digest[:12]}…). "
+    assert (f"QueueLLM installed (source build 1.2.0, sha256 {digest[:12]}…). "
             "Generation is not tested yet: run ./arailctl deep probe.") in out(r)
     assert "ready" not in out(r).lower().replace("already", "")
-    assert (env.site / "aerollm_api.abi3.so").read_bytes() == GOOD
-    marker = json.loads((env.site / "aerollm_api.build.json").read_text())
+    assert pkg_so(penv).read_bytes() == GOOD
+    assert (penv.site / "queuellm_api" / "mlx.metallib").is_file(), "the kernels ride along (R5-a)"
+    assert not (penv.site / "aerollm_api.abi3.so").exists(), "no bare .so any more"
+    marker = json.loads((penv.site / "aerollm_api.build.json").read_text())
     assert marker["schema"] == "arail.aerollm-build/v1" and marker["built_by"] == "scripts/build-aerollm.sh"
-    assert marker["queuellm_commit"] == env.head() and re.fullmatch(r"[0-9a-f]{40}", marker["queuellm_commit"])
-    assert marker["queuellm_dirty"] is False and marker["crate"] == "crates/aerollm-api"
+    assert marker["queuellm_commit"] == penv.head() and re.fullmatch(r"[0-9a-f]{40}", marker["queuellm_commit"])
+    assert marker["queuellm_dirty"] is False and marker["crate"] == "crates/queuellm-api"
+    assert marker["wheel"] == "queuellm_api-1.2.0-py3-none-any.whl"
     assert marker["artifact_sha256"] == digest and marker["artifact_bytes"] == len(GOOD)
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", marker["built_at"])
-    assert env.cargo_ran() and "-p aerollm-api" in env.cargo_log.read_text()
-    # status now proves the channel from the marker
-    st = env.run("status")
-    assert re.search(r"channel:\s+source build — QueueLLM commit " + env.head()[:7], st.stdout), st.stdout
+    assert penv.cargo_ran() and "build-wheel.sh" in penv.cargo_log.read_text()
+    # status now proves the channel from the marker, and the kernels are the module's own (R5-k)
+    st = penv.run("status")
+    assert re.search(r"channel:\s+source build — QueueLLM commit " + penv.head()[:7], st.stdout), st.stdout
+    assert re.search(r"kernels:\s+\S+/queuellm_api/mlx\.metallib \(beside the module; ARAIL set PMETAL_METALLIB_PATH\)",
+                     st.stdout), st.stdout
 
 
-def test_s6_the_marker_records_a_dirty_checkout(env):
-    env.checkout("aerollm-api", dirty=True)
-    env.fake_importer()
-    assert env.run("build").returncode == 0
-    assert json.loads((env.site / "aerollm_api.build.json").read_text())["queuellm_dirty"] is True
+def test_s6_the_marker_records_a_dirty_checkout(penv):
+    penv.checkout("queuellm-api", dirty=True)
+    assert penv.run("build").returncode == 0
+    assert json.loads((penv.site / "aerollm_api.build.json").read_text())["queuellm_dirty"] is True
 
 
-def test_s6_auto_builds_when_the_checkout_has_the_old_crate(env):
-    env.checkout("aerollm-api")
-    env.fake_importer()
-    r = env.run("auto")
+def test_s6_auto_builds_when_the_checkout_has_the_renamed_crate(penv):
+    penv.checkout("queuellm-api")
+    r = penv.run("auto")
     assert r.returncode == 0, out(r)
     assert "Local sibling repo found → building from source (dev channel)." in out(r)
-    assert (env.site / "aerollm_api.abi3.so").read_bytes() == GOOD
+    assert pkg_so(penv).read_bytes() == GOOD
+
+
+def test_s6_a_checkout_with_both_crates_builds_the_renamed_one(penv):
+    penv.checkout("both")
+    r = penv.run("build")
+    assert r.returncode == 0, out(r)
+    assert json.loads((penv.site / "aerollm_api.build.json").read_text())["crate"] == "crates/queuellm-api"
 
 
 # ── S7: the loaded file is not the one we installed ────────────────────────
 
-def test_s7_a_sha256_mismatch_removes_the_copy_and_exits_1(env):
-    env.checkout("aerollm-api")
-    env.fake_importer(decoy=b"SOME-OTHER-BINARY\n" * 90)
-    r = env.run("build", FAKE_CARGO_TOUCH=env.site / "mismatch.flag")
+def test_s7_a_sha256_mismatch_removes_the_install_and_exits_1(penv):
+    penv.checkout("queuellm-api")
+    decoy = penv.tmp / "decoy.abi3.so"
+    decoy.write_bytes(b"SOME-OTHER-BINARY\n" * 90)
+    r = penv.run("build", FAKE_NATIVE_FILE=decoy)
     assert r.returncode == 1
-    decoy = env.site / "decoy" / "aerollm_api.abi3.so"
-    assert (f"Installed {env.site}/aerollm_api.abi3.so, but import aerollm_api loads {decoy} "
-            f"(sha256 {sha(decoy.read_bytes())[:12]}…). Removed the copy.") in out(r)
-    assert not (env.site / "aerollm_api.abi3.so").exists()
-    assert not (env.site / "aerollm_api.build.json").exists(), "no marker for a build that did not load"
+    assert (f"Installed queuellm_api-1.2.0-py3-none-any.whl, but the QueueLLM import loads {decoy} "
+            f"(sha256 {sha(decoy.read_bytes())[:12]}…). Removed it.") in out(r)
+    assert not (penv.site / "queuellm_api").exists()
+    assert not (penv.site / "aerollm_api.build.json").exists(), "no marker for a build that did not load"
 
 
-def test_s7_a_previous_file_is_put_back_on_a_mismatch(env):
-    env.checkout("aerollm-api")
-    env.fake_importer(decoy=b"SOME-OTHER-BINARY\n" * 90)
-    previous = b"PREVIOUS-INSTALL\n" * 40
-    (env.site / "aerollm_api.abi3.so").write_bytes(previous)
-    r = env.run("build", FAKE_CARGO_TOUCH=env.site / "mismatch.flag")
+def test_s7_an_import_failure_removes_the_install_and_says_what_else_went(penv):
+    """pip replaced any earlier queuellm-api in place; a failed install cannot put it back, so it says so."""
+    penv.checkout("queuellm-api")
+    r = penv.run("build", FAKE_IMPORT_FAILS="1")
     assert r.returncode == 1
-    assert (env.site / "aerollm_api.abi3.so").read_bytes() == previous
-    assert "The file that was there before was put back." in out(r)
-    assert list(env.tmpdir.iterdir()) == [], "the temp backup of the previous file is removed too"
+    text = out(r)
+    assert f"Installed queuellm_api-1.2.0-py3-none-any.whl, but `import queuellm_api` fails in {penv.py}. Removed it." in text
+    assert "./arailctl deep update reinstalls the published one." in text
+    assert not (penv.site / "queuellm_api").exists() and not (penv.site / "aerollm_api.build.json").exists()
 
 
 # ── S8: auto never switches channel on its own ─────────────────────────────
 
-def test_s8_auto_with_the_renamed_crate_refuses_and_never_reads_the_bundle(env):
-    env.checkout("queuellm-api")
+def test_s8_auto_with_the_pre_rename_crate_refuses_and_never_reads_the_bundle(env):
+    env.checkout("aerollm-api")
     before = env.listing()
     nowhere = env.tmp / "must-not-be-read.tar.gz"
     r = env.run("auto", AEROLLM_BUNDLE_FILE=nowhere, AEROLLM_BUNDLE_SHA256="0" * 64)
     assert r.returncode == 1
     text = out(r)
-    assert "has the renamed crate crates/queuellm-api" in text
+    assert "has only the pre-rename crate crates/aerollm-api" in text
     assert ("Not switching to another channel on my own. Prebuilt instead: ./arailctl deep install "
             "(or AEROLLM_CHANNEL=bundle).") in text
     for forbidden in ("Using local bundle tarball", "AEROLLM_BUNDLE_FILE", "Downloading", "bundled binary",
@@ -418,7 +445,7 @@ def test_s8_auto_with_the_renamed_crate_refuses_and_never_reads_the_bundle(env):
 def test_s8_auto_with_neither_crate_refuses_the_same_way(env):
     env.checkout(None)
     r = env.run("auto")
-    assert r.returncode == 1 and "has neither crates/aerollm-api nor crates/queuellm-api" in out(r)
+    assert r.returncode == 1 and "has neither crates/queuellm-api nor crates/aerollm-api" in out(r)
     assert "Not switching to another channel on my own." in out(r)
 
 
@@ -429,9 +456,9 @@ def test_s8_auto_with_no_checkout_still_goes_to_the_bundle_as_before(env):
 
 
 def test_s8_a_forced_channel_still_wins(env):
-    env.checkout("queuellm-api")
+    env.checkout("aerollm-api")
     r = env.run("auto", AEROLLM_CHANNEL="dev")
-    assert r.returncode == 1 and "has the renamed crate" in out(r), "dev means build, and build refuses"
+    assert r.returncode == 1 and "has only the pre-rename crate" in out(r), "dev means build, and build refuses"
     r = env.run("auto", AEROLLM_CHANNEL="nonsense")
     assert r.returncode == 2 and "AEROLLM_CHANNEL must be one of" in out(r)
 
@@ -475,7 +502,7 @@ def test_s9_status_names_what_it_finds_and_proves_only_what_it_can(env):
     text = r.stdout
     assert "• QueueLLM (2nd inference) status" in text
     assert f"repo:         {env.repo}" in text
-    assert "crate:        crates/queuellm-api, the renamed crate; deep rebuild cannot build it yet" in text
+    assert "crate:        crates/queuellm-api; deep rebuild builds its wheel (scripts/build-wheel.sh)" in text
     assert f"python:       {env.py}" in text
     assert f"import:       aerollm_api -> {env.site}/aerollm_api/__init__.py (package)" in text
     assert f"binary:       {env.site}/aerollm_api/aerollm_api.abi3.so" in text
@@ -528,11 +555,11 @@ def test_s9_the_bg_pressure_number_is_taught(env):
 def test_s9_status_with_nothing_installed(env):
     env.checkout("aerollm-api")
     text = env.run("status").stdout
-    assert "crate:        crates/aerollm-api, the pre-rename crate; deep rebuild can build it" in text
+    assert "crate:        crates/aerollm-api, the pre-rename crate (QueueLLM 1.0.x); deep rebuild refuses it" in text
     # queuellm-api-rename: the line names both module names the loader tries.
     assert re.search(r"import:\s+QueueLLM's module \(queuellm_api, else aerollm_api\) is not importable by .* "
                      r"— run: ./arailctl deep install", text)
-    assert ("(maintainers: deep rebuild needs a pre-rename checkout; deep update needs the private index)") in text
+    assert ("(maintainers: deep rebuild needs a QueueLLM checkout; deep update needs the private index)") in text
     assert "(or: deep rebuild" not in text
     assert re.search(r"channel:\s+none", text) and "not applicable — nothing is installed" in text
 
@@ -543,14 +570,16 @@ def test_the_cli_docs_describe_auto_as_the_script_does():
     doc = " ".join((REPO / "docs" / "cli.md").read_text(encoding="utf-8").split())
     assert "`auto` picks DEV if the sibling repo is present" not in doc
     assert "a bare `./arailctl deep install` with no forced" not in doc
+    # queuellm-api-rename (R3-a, R5-a): the source channel builds crates/queuellm-api's own wheel.
     for said in ("`deep install` runs `scripts/build-aerollm.sh bundle`",
-                 "a pre-rename QueueLLM checkout (it has `crates/aerollm-api`)",
+                 "a QueueLLM checkout with `crates/queuellm-api` (QueueLLM 1.2.0 or later)",
                  "**never switches channel on its own**", "builds and installs nothing, and exits `1`",
-                 "`dev` still refuses a checkout that has no `crates/aerollm-api`", "Any other value exits `2`"):
+                 "`dev` still refuses a checkout that has no `crates/queuellm-api`", "Any other value exits `2`"):
         assert said in doc, said
+    assert "pre-rename QueueLLM checkout (it has" not in doc
     assert 'install) exec bash "$REPO_ROOT/scripts/build-aerollm.sh" bundle' in (REPO / "arailctl").read_text()
     readme = " ".join(ln.lstrip("> ") for ln in (REPO / "README.md").read_text(encoding="utf-8").splitlines())
-    assert "(source build from a local pre-rename QueueLLM checkout)" in readme
+    assert "(source build of a local QueueLLM checkout's own wheel)" in readme
 
 
 # ── S10: the false lines never come back, in any mode ──────────────────────
@@ -728,10 +757,11 @@ def test_qa11_a_bundle_installs_when_the_temp_folder_has_a_backslash_in_its_name
     assert (env.site / "aerollm_api.abi3.so").read_bytes() == so
 
 
-def test_a_good_install_leaves_no_temp_backups_behind(env):
-    env.checkout("aerollm-api")
-    env.fake_importer()
-    (env.site / "aerollm_api.abi3.so").write_bytes(b"PREVIOUS\n" * 30)
-    assert env.run("build").returncode == 0
-    assert list(env.tmpdir.iterdir()) == []
-    assert (env.site / "aerollm_api.abi3.so").read_bytes() == GOOD
+def test_a_good_install_leaves_no_temp_files_behind(penv):
+    """queuellm-api-rename: the build log, the wheel inspection folder and pip's own temp files all go."""
+    penv.checkout("queuellm-api")
+    assert penv.run("build").returncode == 0
+    penv.artifact.write_bytes(b"A-SECOND-BUILD\n" * 40)
+    assert penv.run("build").returncode == 0                       # over a previous install
+    assert list(penv.tmpdir.iterdir()) == []
+    assert pkg_so(penv).read_bytes() == b"A-SECOND-BUILD\n" * 40

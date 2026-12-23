@@ -656,10 +656,11 @@ install_accel_deps() {
     # Gated to tier=maximus so Minimalist installs stay lean (ai-eng is enough
     # for the everyday lab; deep streaming is a Maximus escalation).
     # scripts/build-aerollm.sh auto picks one of three channels, in order:
-    #   DEV      — LOCAL sibling repo present ($ARAIL_AEROLLM_REPO, default
-    #              ~/ProJects/qukaizen-aerollm) → cargo build (NOT `maturin
-    #              develop`, which breaks the Metal kernel compile on macOS
-    #              arm64). Maintainer-only in practice.
+    #   DEV      — LOCAL sibling repo with crates/queuellm-api ($ARAIL_AEROLLM_REPO,
+    #              default ~/ProJects/qukaizen-queuellm) → its own
+    #              scripts/build-wheel.sh (cargo, NOT `maturin develop`, which
+    #              breaks the Metal kernel compile on macOS arm64), then pip
+    #              installs that wheel. Maintainer-only in practice.
     #   RELEASE  — AEROLLM_CHANNEL=release or private-index credentials
     #              configured → pip install from the self-hosted index.
     #              Maintainer-only in practice (needs creds).
@@ -690,7 +691,7 @@ install_accel_deps() {
                 warn "QueueLLM not installed (see above). The lab runs without the"
                 warn "2nd inference until you run: ./arailctl deep install (bundled binary,"
                 warn "no source repo or credentials needed). Maintainers: deep rebuild needs a"
-                warn "pre-rename checkout; deep update needs the private index."
+                warn "QueueLLM checkout; deep update needs the private index."
             fi
         fi
     else

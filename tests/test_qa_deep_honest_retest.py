@@ -335,7 +335,8 @@ def test_qa19_a_folder_swapped_at_the_writers_read_does_not_cost_the_stored_reco
 
 # ── QA-11 and QA-8 under hostile TMPDIR and checkout names ─────────────────────────────────────────
 
-from tests.test_build_aerollm_honest import GOOD, MACHO, darwin_arm64, env, make_bundle, out  # noqa: E402,F401
+from tests.test_build_aerollm_honest import (  # noqa: E402,F401
+    GOOD, MACHO, darwin_arm64, env, make_bundle, out, penv, pkg_so)
 
 SAFE_TMPDIRS = {"space": "with space", "glob": "glob*?[x]", "dollar": "cost$HOME", "backslash, not an escape": "bs\\dir"}
 UNSAFE_TMPDIRS = {"apostrophe": "it's", "backslash-t (a Python escape)": "tab\\tdir", "newline": "new\nline"}
@@ -370,13 +371,13 @@ def test_qa_td36_a_bundle_installs_under_a_tmpdir_with_an_apostrophe_an_escape_o
     assert r.returncode == 0, out(r)
 
 
-def test_qa_guard_a_checkout_path_with_glob_characters_builds_and_verifies(env):
-    env.repo = env.tmp / "q*?[x] glob"
-    env.checkout("aerollm-api")
-    env.fake_importer()
-    r = env.run("build")
+def test_qa_guard_a_checkout_path_with_glob_characters_builds_and_verifies(penv):
+    # queuellm-api-rename (R3-a, R5-a): the source build is the checkout's own wheel, pip-installed.
+    penv.repo = penv.tmp / "q*?[x] glob"
+    penv.checkout("queuellm-api")
+    r = penv.run("build")
     assert r.returncode == 0, out(r)
-    assert (env.site / "aerollm_api.abi3.so").read_bytes() == GOOD
+    assert pkg_so(penv).read_bytes() == GOOD
 
 
 # ── QA-12 under a hostile child: bad bytes, a huge line, a line that never ends ─────────────────────

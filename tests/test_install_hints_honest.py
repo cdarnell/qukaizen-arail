@@ -26,7 +26,7 @@ def test_setup_sh_no_longer_claims_readiness():
     assert "deep install" in window
 
 
-def test_the_import_error_hint_says_rebuild_needs_a_pre_rename_checkout():
+def test_the_import_error_hint_says_what_rebuild_builds():
     import arail.router.backends as backends
     sys_mod = sys.modules.pop("aerollm_api", None)
     sys.modules["aerollm_api"] = None            # `import aerollm_api` raises ImportError
@@ -40,7 +40,9 @@ def test_the_import_error_hint_says_rebuild_needs_a_pre_rename_checkout():
             sys.modules["aerollm_api"] = sys_mod
         backends.AeroLLMBackend._shared.clear()
     msg = str(ei.value)
-    assert "the pre-rename crates/aerollm-api" in msg and "refuses a checkout with the renamed crates/queuellm-api" in msg
+    # queuellm-api-rename (R3-a, R5-a): deep rebuild builds crates/queuellm-api with the checkout's own wheel script.
+    assert "build crates/queuellm-api from a sibling QueueLLM checkout with its own scripts/build-wheel.sh" in msg
+    assert "pre-rename" not in msg
     assert msg.index("deep install") < msg.index("deep rebuild") < msg.index("deep update")
     assert "build from the local sibling repo" not in msg
 
@@ -131,12 +133,13 @@ def test_setup_on_a_host_with_no_queuellm_build_does_not_send_the_user_to_deep_r
 
 def test_setup_failure_message_says_who_can_use_the_maintainer_routes(tmp_path):
     """Review V3. When the build fails on Apple Silicon, setup names `deep install` for everyone and says
-    that `deep rebuild` needs a pre-rename checkout and `deep update` needs the private index, instead of
-    offering both as alternatives to a user who has neither."""
+    that `deep rebuild` needs a QueueLLM checkout and `deep update` needs the private index, instead of
+    offering both as alternatives to a user who has neither. (queuellm-api-rename: the checkout is no longer
+    a pre-rename one; rulings R3-a/R5-a.)"""
     out = _setup_queuellm_block(tmp_path, uname_s="Darwin", uname_m="arm64")
     assert ("QueueLLM not installed (see above). The lab runs without the 2nd inference until you run: "
             "./arailctl deep install (bundled binary, no source repo or credentials needed). "
-            "Maintainers: deep rebuild needs a pre-rename checkout; deep update needs the private index.") in out
+            "Maintainers: deep rebuild needs a QueueLLM checkout; deep update needs the private index.") in out
     assert "or: deep rebuild / deep update" not in out and "if you're a maintainer" not in out
 
 

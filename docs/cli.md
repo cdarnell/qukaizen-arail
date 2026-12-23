@@ -406,15 +406,15 @@ Silicon, when no QueueLLM module imports yet: `queuellm_api`, else
 | Channel | Op | Requires | Who it's for |
 |---|---|---|---|
 | BUNDLED | `deep install` | network to `github.com` (or a local tarball via `AEROLLM_BUNDLE_FILE`) | outside users — no source repo, no credentials |
-| DEV | `deep rebuild` | a pre-rename QueueLLM checkout (it has `crates/aerollm-api`) at `$ARAIL_AEROLLM_REPO`, default `~/ProJects/qukaizen-queuellm` | maintainers with local QueueLLM changes |
+| DEV | `deep rebuild` | a QueueLLM checkout with `crates/queuellm-api` (QueueLLM 1.2.0 or later) at `$ARAIL_AEROLLM_REPO`, default `~/ProJects/qukaizen-queuellm`; it runs that checkout's own `scripts/build-wheel.sh` and pip-installs the wheel | maintainers with local QueueLLM changes |
 | RELEASE | `deep update` | `pypi.qukaizen.com` index credentials; installs `queuellm-api>=1.2,<2.0` (the `queuellm` pin in `[tool.arail.package-sources]`) | maintainers on the private index |
 
 With `AEROLLM_CHANNEL` unset, `auto` looks at `$ARAIL_AEROLLM_REPO` first:
 
-- **A pre-rename checkout** (it has `crates/aerollm-api`): DEV, a source
-  build.
-- **A checkout this ARAIL cannot build**: QueueLLM `main` has only the
-  renamed `crates/queuellm-api`, which this ARAIL refuses, and a folder with
+- **A checkout with `crates/queuellm-api`**: DEV, a source build of the
+  checkout's own wheel.
+- **A checkout this ARAIL cannot build**: a pre-rename checkout (only
+  `crates/aerollm-api`, QueueLLM 1.0.x) is refused, and a folder with
   neither crate is not a QueueLLM checkout. `auto` prints the reason, builds
   and installs nothing, and exits `1`. It **never switches channel on its
   own**: it names `./arailctl deep install` (or `AEROLLM_CHANNEL=bundle`) as
@@ -426,7 +426,7 @@ With `AEROLLM_CHANNEL` unset, `auto` looks at `$ARAIL_AEROLLM_REPO` first:
 
 `AEROLLM_CHANNEL=dev|release|bundle` makes `auto` run that channel and skip
 the choice. It does not make a channel possible: `dev` still refuses a
-checkout that has no `crates/aerollm-api`. Any other value exits `2`. The
+checkout that has no `crates/queuellm-api`. Any other value exits `2`. The
 ops `deep install`, `deep rebuild` and `deep update` do not read it.
 
 **Bundled-channel env knobs** (all optional):
@@ -437,6 +437,7 @@ ops `deep install`, `deep rebuild` and `deep update` do not read it.
 | `AEROLLM_BUNDLE_URL` | derived from repo/tag below | full asset URL override (mirrors, forks) |
 | `AEROLLM_BUNDLE_REPO` | `cdarnell/qukaizen-arail` | which GitHub repo carries the release asset |
 | `AEROLLM_BUNDLE_TAG` | pinned in `pyproject.toml` `[tool.arail.package-sources] aerollm_bundle_tag` | which ARAIL release carries the bundle |
+| `AEROLLM_BUNDLE_FORMAT` | pinned as `aerollm_bundle_format`; absent means `so` | what the pinned bundle holds: `wheel` (QueueLLM's own wheel, 1.2.0+) or `so` (the v1.1.0 bare `aerollm_api.abi3.so`). Known before the download, so each format's guards run before the tarball is read |
 | `AEROLLM_BUNDLE_FILE` | unset | use a local tarball instead of downloading — the offline / airgapped install path |
 | `AEROLLM_BUNDLE_SHA256` | read from `pyproject.toml [tool.arail.package-sources] aerollm_bundle_sha256` — a genuine out-of-band pin, independent of the download — on both routes: `./arailctl setup` forwards it, and standalone `./arailctl deep install` reads pyproject itself when the env var is unset. An explicit env value always wins. Only if pyproject can't be read at all does it fall back to the same-origin `.sha256` sidecar | pin/override the expected **tarball** digest |
 
@@ -454,20 +455,35 @@ ops `deep install`, `deep rebuild` and `deep update` do not read it.
 - `ARAIL_DEEP_MODULE=queuellm_api|aerollm_api` forces one of them, for
   example to roll back. Any other value is an error.
 
-`deep update` installs `queuellm-api` next to an existing `aerollm-api`
-1.0.0 and leaves the old one in place, so `ARAIL_DEEP_MODULE=aerollm_api`
-still works after the upgrade. `deep install` (the bundled binary) and
-`deep rebuild` (the pre-rename crate) still install `aerollm_api` 1.0.0
-until the bundle is re-cut from 1.2.0
-(`sprints/2026-12-17-queuellm-api-rename`). If `queuellm_api` is already
-installed, they refuse to copy an `aerollm_api` that would never load. A new
+**Every channel installs QueueLLM's wheel layout from 1.2.0:**
+`queuellm_api/{__init__.py, queuellm_api.abi3.so, mlx.metallib}`. A bare
+`.so` is not enough, because MLX finds its kernels (`mlx.metallib`) only
+next to the binary, or in a per-machine cache that exists only where
+pmetal was built (`sprints/2026-12-17-queuellm-api-rename/ARCHITECTURE.md`
+§10):
+- `deep update` pip-installs the published wheel.
+- `deep rebuild` (maintainers, with a QueueLLM checkout) pip-installs the
+  wheel that the checkout's `scripts/build-wheel.sh` builds.
+- `deep install` pip-installs the wheel carried in the bundle, once the pin
+  says `aerollm_bundle_format = "wheel"`. Until then it installs the v1.1.0
+  bare `aerollm_api.abi3.so`, and it refuses to when `queuellm_api` is
+  already installed, because that copy would never load.
+
+Before importing, ARAIL points `PMETAL_METALLIB_PATH` at the
+`mlx.metallib` beside the module, unless you set it yourself. Without
+that, MLX would take `~/.cache/pmetal/lib/mlx.metallib` first, which holds
+whatever pmetal build ran last on the machine. `deep status` shows the
+result on a `kernels:` line.
+
+None of the channels removes an existing `aerollm-api` 1.0.0, so
+`ARAIL_DEEP_MODULE=aerollm_api` still works after an upgrade. A new
 binary starts "never tested", because the verdict is kept per sha256, so
 run `./arailctl deep probe` after any upgrade. `deep status` names the
 module that loads, and on an `also:` line any other one that is installed.
 
 `./arailctl deep status` reports what is at `$ARAIL_AEROLLM_REPO` on a
-`crate:` line (the pre-rename crate, which `deep rebuild` can build; the
-renamed crate or neither crate, which it cannot; or no checkout), and, on its
+`crate:` line (`crates/queuellm-api`, which `deep rebuild` builds; the
+pre-rename crate or neither crate, which it refuses; or no checkout), and, on its
 `channel:` line, how the binary that the QueueLLM import loads got there.
 It says so only when it can prove it, by the sha256 of the loaded file; it
 never guesses from what is on disk:
@@ -507,6 +523,23 @@ codesign, notarization, or authenticity control — `aerollm_api.abi3.so` is
 an **unsigned** binary, and importing a native extension is always code
 execution at import time. The full trust chain here is same-origin: GitHub
 TLS + repo access control, one hop. Treat the bundled channel accordingly.
+
+**A wheel bundle** (`aerollm_bundle_format = "wheel"`) is checked the same
+way, one layer deeper, before anything is installed:
+1. The tarball is checked against the pin.
+2. The wheel is checked against MANIFEST's `wheel_sha256`.
+3. The `queuellm_api.abi3.so` inside the wheel is checked against
+   MANIFEST's `sha256`.
+4. The wheel must contain `mlx.metallib` and `__init__.py`.
+5. The `.so` must have the Mach-O magic bytes.
+
+Only then is the wheel pip-installed from the local file, with
+`--no-index`. The installer then checks that the file the import loads is
+the wheel's `.so`. If it isn't, it uninstalls the wheel and puts the
+previous bundle record back. The previous wheel itself is not restored,
+because pip replaced it; `deep install` for the earlier tag, or `deep
+update`, reinstalls one. The same trust boundary applies: integrity, not
+authenticity.
 
 See `sprints/2026-08-05-arail-bundled-aerollm/ARCHITECTURE.md` for the
 full design and `docs/releasing.md` for the maintainer-side bundle

@@ -2,10 +2,15 @@
 # package-aerollm-bundle.sh — maintainer-only producer for the BUNDLED
 # install channel (scripts/build-aerollm.sh bundle).
 #
-# Builds aerollm_api from the local sibling source repo, then packages a
-# verbatim copy of the compiled extension plus the Apache-2.0 compliance
-# material into a tarball + sha256 sidecar, ready for
+# Packages QueueLLM's own wheel (ruling R5-a: queuellm_api/{__init__.py,
+# queuellm_api.abi3.so, mlx.metallib}) plus the Apache-2.0 compliance material
+# into a tarball + sha256 sidecar, ready for
 # `gh release upload <arail-tag> dist/aerollm-bundle/*.tar.gz{,.sha256}`.
+# The wheel is either built from the sibling checkout by its own
+# scripts/build-wheel.sh, or given as QUEUELLM_WHEEL (for example the exact
+# file the private index serves, which keeps the bundle byte-identical to it).
+# A bare .so is not enough: MLX finds its kernels beside the binary only
+# (sprints/2026-12-17-queuellm-api-rename/ARCHITECTURE.md §10).
 #
 # This script is NEVER run in CI (see ARCHITECTURE.md §10 — CI has no
 # access to the private aeroLLM source). It is a manual, documented
@@ -30,9 +35,13 @@
 #                         output filename is derived from this tag, not from
 #                         aeroLLM's own version/commit, so a rebuild at the same
 #                         ARAIL release always produces the same asset name.
-#   ALLOW_DIRTY          "1" to package from a dirty aeroLLM worktree anyway;
+#   ALLOW_DIRTY          "1" to package from a dirty QueueLLM worktree anyway;
 #                         MANIFEST.json.aerollm_dirty is stamped true and a
 #                         modification note is appended.
+#   QUEUELLM_WHEEL       package this existing queuellm_api-*.whl instead of
+#                         building one. Requires QUEUELLM_COMMIT.
+#   QUEUELLM_COMMIT      the full QueueLLM commit that wheel was built from
+#                         (recorded as aerollm_commit; the licence claim names it).
 set -euo pipefail
 
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
@@ -46,7 +55,7 @@ err()  { printf '%s\n' "${RED}✗${RST} $*" >&2; }
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AEROLLM_REPO="${ARAIL_AEROLLM_REPO:-$HOME/ProJects/qukaizen-queuellm}"
-CRATE_DIR="$AEROLLM_REPO/crates/aerollm-api"
+CRATE_DIR="$AEROLLM_REPO/crates/queuellm-api"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/dist/aerollm-bundle}"
 PY="${PYTHON:-python3}"
 
@@ -54,66 +63,114 @@ if [[ -z "${ARAIL_RELEASE_TAG:-}" ]]; then
     err "ARAIL_RELEASE_TAG is required — it names the GitHub Release this bundle"
     err "publishes to, and the output filename is derived from it so it matches"
     err "what scripts/build-aerollm.sh's resolve_bundle_url() requests."
-    warn "Example: ARAIL_RELEASE_TAG=v1.1.0 bash scripts/package-aerollm-bundle.sh"
+    warn "Example: ARAIL_RELEASE_TAG=v1.2.0 bash scripts/package-aerollm-bundle.sh"
     exit 1
 fi
 if [[ ! -d "$CRATE_DIR" ]]; then
-    err "No aerollm sibling repo at ${BOLD}${AEROLLM_REPO}${RST} — this is a maintainer-only script."
-    exit 1
-fi
-if ! command -v cargo >/dev/null 2>&1; then
-    err "cargo not found — install the Rust toolchain (https://rustup.rs) and retry."
+    err "No QueueLLM checkout with crates/queuellm-api at ${BOLD}${AEROLLM_REPO}${RST} — this is a maintainer-only script."
+    warn "Its NOTICE ships in the bundle, and without QUEUELLM_WHEEL it builds the wheel."
     exit 1
 fi
 
-# ── dirty-worktree refusal (§4.3, F11) — an unattributable build is a
-# licence problem, not just a hygiene one. Apache-2.0 §4(b) requires ARAIL
-# to state any modifications; "verbatim build of commit X" is only true if
-# X is exactly what's on disk.
-cd "$AEROLLM_REPO"
 DIRTY="false"
-if [[ -n "$(git status --porcelain)" ]]; then
-    if [[ "${ALLOW_DIRTY:-0}" != "1" ]]; then
-        err "aeroLLM worktree at ${BOLD}${AEROLLM_REPO}${RST} is dirty."
-        warn "A dirty bundle can't honestly claim 'verbatim build of commit X'."
-        warn "Commit or stash first, or override with ALLOW_DIRTY=1 (stamps aerollm_dirty: true)."
+if [[ -n "${QUEUELLM_WHEEL:-}" ]]; then
+    # A given wheel: its bytes are the claim, and the commit it came from must be named, not guessed.
+    if [[ ! -f "$QUEUELLM_WHEEL" ]]; then
+        err "QUEUELLM_WHEEL=${QUEUELLM_WHEEL} does not exist."
         exit 1
     fi
-    warn "Worktree is dirty — packaging anyway (ALLOW_DIRTY=1). MANIFEST.json.aerollm_dirty=true."
-    DIRTY="true"
+    if [[ ! "${QUEUELLM_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]]; then
+        err "QUEUELLM_WHEEL needs QUEUELLM_COMMIT, the full 40-character QueueLLM commit the wheel was built from."
+        exit 1
+    fi
+    COMMIT="$QUEUELLM_COMMIT"
+    WHEEL="$QUEUELLM_WHEEL"
+    MODIFICATIONS="none — QueueLLM's own wheel, packaged unmodified"
+else
+    if ! command -v cargo >/dev/null 2>&1; then
+        err "cargo not found — install the Rust toolchain (https://rustup.rs) and retry."
+        exit 1
+    fi
+    if [[ ! -f "$AEROLLM_REPO/scripts/build-wheel.sh" ]]; then
+        err "${AEROLLM_REPO} has no scripts/build-wheel.sh to build the wheel with."
+        exit 1
+    fi
+    # ── dirty-worktree refusal (§4.3, F11) — an unattributable build is a
+    # licence problem, not just a hygiene one. Apache-2.0 §4(b) requires ARAIL
+    # to state any modifications; "verbatim build of commit X" is only true if
+    # X is exactly what's on disk.
+    if [[ -n "$(git -C "$AEROLLM_REPO" status --porcelain)" ]]; then
+        if [[ "${ALLOW_DIRTY:-0}" != "1" ]]; then
+            err "QueueLLM worktree at ${BOLD}${AEROLLM_REPO}${RST} is dirty."
+            warn "A dirty bundle can't honestly claim 'verbatim build of commit X'."
+            warn "Commit or stash first, or override with ALLOW_DIRTY=1 (stamps aerollm_dirty: true)."
+            exit 1
+        fi
+        warn "Worktree is dirty — packaging anyway (ALLOW_DIRTY=1). MANIFEST.json.aerollm_dirty=true."
+        DIRTY="true"
+    fi
+    COMMIT="$(git -C "$AEROLLM_REPO" rev-parse HEAD)"
+    info "Building QueueLLM's wheel in ${BOLD}${AEROLLM_REPO}${RST} @ ${COMMIT:0:9} (its scripts/build-wheel.sh)…"
+    LOG="$(mktemp "${TMPDIR:-/tmp}/arail-wheel-build.XXXXXX")"
+    if ! ( cd "$AEROLLM_REPO" && bash scripts/build-wheel.sh ) 2>&1 | tee "$LOG"; then
+        rm -f -- "$LOG"
+        err "QueueLLM's scripts/build-wheel.sh failed (output above)."
+        exit 1
+    fi
+    WHEEL="$(sed -n 's/^Packaged: //p' "$LOG" | tail -n 1)"
+    rm -f -- "$LOG"
+    [[ -n "$WHEEL" && "$WHEEL" != /* ]] && WHEEL="$AEROLLM_REPO/$WHEEL"
+    if [[ -z "$WHEEL" || ! -f "$WHEEL" ]]; then
+        err "scripts/build-wheel.sh finished but named no wheel file (expected a 'Packaged: <path>' line)."
+        exit 1
+    fi
+    MODIFICATIONS="none — QueueLLM's own scripts/build-wheel.sh at the named commit, unmodified"
+    if [[ "$DIRTY" == "true" ]]; then
+        MODIFICATIONS="worktree was dirty at build time (ALLOW_DIRTY=1) — not a strictly verbatim build of the named commit; see aerollm_commit for the base"
+    fi
 fi
-COMMIT="$(git rev-parse HEAD)"
-SHORT_COMMIT="$(git rev-parse --short HEAD)"
-cd "$REPO_ROOT"
-
-info "Building aerollm_api from ${BOLD}${AEROLLM_REPO}${RST} @ ${SHORT_COMMIT} (cargo --release)…"
-( cd "$AEROLLM_REPO" && cargo build --release -p aerollm-api --features extension-module )
-
-BUILT=""
-for cand in \
-    "$AEROLLM_REPO/target/release/libaerollm_api.dylib" \
-    "$AEROLLM_REPO/target/release/libaerollm_api.so"; do
-    [[ -f "$cand" ]] && BUILT="$cand" && break
-done
-if [[ -z "$BUILT" ]]; then
-    err "cargo build succeeded but no libaerollm_api.{dylib,so} under target/release."
-    exit 1
-fi
-
-# aeroLLM's own workspace version (Cargo.toml [workspace.package] version).
-AEROLLM_VERSION="$("$PY" - "$AEROLLM_REPO/Cargo.toml" <<'PYEOF'
-import re, sys
-text = open(sys.argv[1]).read()
-m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
-print(m.group(1) if m else "unknown")
-PYEOF
-)"
 
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/stage"
 STAGE="$OUT_DIR/stage"
+WNAME="$(basename -- "$WHEEL")"
+cp -f -- "$WHEEL" "$STAGE/$WNAME"
 
-cp -f "$BUILT" "$STAGE/aerollm_api.abi3.so"
+# What is inside the wheel: the native .so's digest (MANIFEST.json's `sha256`, as for every bundle before it),
+# its version, and proof that mlx.metallib and __init__.py ride along. Read with an isolated interpreter.
+FACTS="$("$PY" -I - "$STAGE/$WNAME" "$STAGE" <<'PYEOF'
+import hashlib, json, re, sys, zipfile
+whl, stage = sys.argv[1], sys.argv[2]
+need = ("queuellm_api/__init__.py", "queuellm_api/queuellm_api.abi3.so", "queuellm_api/mlx.metallib")
+z = zipfile.ZipFile(whl)
+names = z.namelist()
+missing = [n for n in need if n not in names]
+if missing:
+    print(json.dumps({"error": "the wheel lacks " + ", ".join(missing)})); sys.exit(0)
+so = z.read("queuellm_api/queuellm_api.abi3.so")
+with open(stage + "/.so-check", "wb") as fh:
+    fh.write(so)
+meta = [n for n in names if n.endswith(".dist-info/METADATA")]
+m = re.search(r"(?m)^Version:\s*(\S+)", z.read(meta[0]).decode("utf-8", "replace")) if meta else None
+print(json.dumps({"so_sha256": hashlib.sha256(so).hexdigest(), "version": m.group(1) if m else "unknown",
+                  "wheel_sha256": hashlib.sha256(open(whl, "rb").read()).hexdigest()}))
+PYEOF
+)"
+field() { "$PY" -c 'import json,sys; print(json.loads(sys.argv[1]).get(sys.argv[2], ""))' "$FACTS" "$1"; }
+if [[ -n "$(field error)" ]]; then
+    err "${WNAME}: $(field error). A bundle without it is broken at runtime."
+    exit 1
+fi
+# QueueLLM's own preamble check: a build made while the Metal toolchain was down can exit 0 and still fail.
+if [[ "$(LC_ALL=C grep -a -c downloadComponent "$STAGE/.so-check" || true)" != "0" ]]; then
+    err "The wheel's .so carries the Metal toolchain error marker (downloadComponent). Not packaged."
+    exit 1
+fi
+rm -f -- "$STAGE/.so-check"
+SHA256="$(field so_sha256)"
+WHEEL_SHA256="$(field wheel_sha256)"
+AEROLLM_VERSION="$(field version)"
+
 # LICENSE ships from ARAIL's own THIRD-PARTY-LICENSES copy, NOT upstream's
 # LICENSE file — upstream's is only the Apache-2.0 header boilerplate (17
 # lines), not the full license text Apache-2.0 §4(a) requires redistributors
@@ -122,42 +179,48 @@ cp -f "$BUILT" "$STAGE/aerollm_api.abi3.so"
 cp -f "$REPO_ROOT/THIRD-PARTY-LICENSES/aerollm/LICENSE" "$STAGE/LICENSE"
 cp -f "$AEROLLM_REPO/NOTICE" "$STAGE/NOTICE"
 
-SHA256="$(shasum -a 256 "$STAGE/aerollm_api.abi3.so" | awk '{print $1}')"
 BUILT_AT="$("$PY" -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
-ARAIL_RELEASE="$ARAIL_RELEASE_TAG"
-MODIFICATIONS="none — verbatim cargo --release build of the named commit"
-if [[ "$DIRTY" == "true" ]]; then
-    MODIFICATIONS="worktree was dirty at build time (ALLOW_DIRTY=1) — not a strictly verbatim build of the named commit; see aerollm_commit for the base"
-fi
-
-cat > "$STAGE/MANIFEST.json" <<JSONEOF
-{
-  "schema": "arail.aerollm-bundle/v1",
-  "aerollm_version": "${AEROLLM_VERSION}",
-  "aerollm_commit": "${COMMIT}",
-  "aerollm_dirty": ${DIRTY},
-  "built_at": "${BUILT_AT}",
-  "built_by": "scripts/package-aerollm-bundle.sh",
-  "platform": "macos-arm64",
-  "python_abi": "abi3-cp39",
-  "sha256": "${SHA256}",
-  "license": "Apache-2.0",
-  "modifications": "${MODIFICATIONS}",
-  "arail_release": "${ARAIL_RELEASE}"
-}
-JSONEOF
+"$PY" - "$STAGE/MANIFEST.json" "$AEROLLM_VERSION" "$COMMIT" "$DIRTY" "$BUILT_AT" "$SHA256" "$WNAME" \
+    "$WHEEL_SHA256" "$MODIFICATIONS" "$ARAIL_RELEASE_TAG" <<'PYEOF'
+import json, sys
+path, version, commit, dirty, built_at, sha, wheel, wheel_sha, mods, tag = sys.argv[1:11]
+json.dump({
+    "schema": "arail.aerollm-bundle/v1",
+    "format": "wheel",
+    "aerollm_version": version,
+    "aerollm_commit": commit,
+    "aerollm_dirty": dirty == "true",
+    "built_at": built_at,
+    "built_by": "scripts/package-aerollm-bundle.sh",
+    "platform": "macos-arm64",
+    "python_abi": "abi3-cp39",
+    "sha256": sha,
+    "wheel": wheel,
+    "wheel_sha256": wheel_sha,
+    "license": "Apache-2.0",
+    "modifications": mods,
+    "arail_release": tag,
+}, open(path, "w"), indent=2)
+PYEOF
 
 # Filename convention (must match resolve_bundle_url() in build-aerollm.sh):
-# aerollm-api-<ARAIL release tag>-macos-arm64.tar.gz — tag-only, no aeroLLM
-# version or commit hash. A GitHub Release is already tagged by version;
-# baking aeroLLM's commit into the filename too would produce a new,
-# unresolvable filename on every rebuild at the same ARAIL release. The
-# commit and version are still recorded in MANIFEST.json for provenance.
+# aerollm-api-<ARAIL release tag>-macos-arm64.tar.gz — tag-only, no QueueLLM
+# version or commit hash (ruling R4-a keeps this name). A GitHub Release is
+# already tagged by version; baking QueueLLM's commit into the filename too
+# would produce a new, unresolvable filename on every rebuild at the same
+# ARAIL release. The commit and version are recorded in MANIFEST.json.
 TARBALL="$OUT_DIR/aerollm-api-${ARAIL_RELEASE_TAG}-macos-arm64.tar.gz"
-( cd "$STAGE" && tar czf "$TARBALL" aerollm_api.abi3.so MANIFEST.json LICENSE NOTICE )
-shasum -a 256 "$TARBALL" | awk -v f="$(basename "$TARBALL")" '{print $1"  "f}' > "${TARBALL}.sha256"
+# COPYFILE_DISABLE: no macOS ._* resource-fork members in the tarball.
+( cd "$STAGE" && COPYFILE_DISABLE=1 tar czf "$TARBALL" "$WNAME" MANIFEST.json LICENSE NOTICE )
+if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$TARBALL" | awk -v f="$(basename "$TARBALL")" '{print $1"  "f}' > "${TARBALL}.sha256"
+else
+    "$PY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest() + "  " + sys.argv[2])' \
+        "$TARBALL" "$(basename "$TARBALL")" > "${TARBALL}.sha256"
+fi
 
 info "${GRN}Bundle packaged${RST}: ${TARBALL}"
 info "  sha256:  $(cat "${TARBALL}.sha256")"
-info "  commit:  ${COMMIT} (dirty=${DIRTY})"
+info "  wheel:   ${WNAME} (QueueLLM ${AEROLLM_VERSION}, commit ${COMMIT}, dirty=${DIRTY})"
 info "Next: gh release upload <arail-tag> ${TARBALL} ${TARBALL}.sha256"
+info "Then pin it (docs/releasing.md): aerollm_bundle_tag, aerollm_bundle_sha256, aerollm_bundle_format = \"wheel\"."

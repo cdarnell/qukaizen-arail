@@ -19,6 +19,13 @@ Rules:
    ``queuellm_api`` is absent. If ``queuellm_api`` is present but fails to
    import, that error is raised, with the way to select the old module.
 4. ``find()`` imports nothing. Use it for "is it installed?".
+5. Kernels come from the module's own build (ruling R5-k). QueueLLM's MLX
+   (``pmetal-mlx-sys``) looks for ``mlx.metallib`` in ``$PMETAL_METALLIB_PATH``,
+   then ``~/.cache/pmetal/lib``, which holds whatever pmetal build ran last on
+   this machine, and only then next to the binary. So before importing, when
+   the variable is unset and an ``mlx.metallib`` sits beside the module,
+   ``load()`` points the variable at it. A value already set is left alone.
+   (sprints/2026-12-17-queuellm-api-rename, ARCHITECTURE.md §10.)
 
 Every other module in ``src/`` and ``scripts/`` goes through here; a grep test
 (tests/test_deep_module.py) enforces it. This module imports only the
@@ -40,22 +47,22 @@ LEGACY_MODULE = "aerollm_api"
 MODULE_NAMES = (QUEUELLM_MODULE, LEGACY_MODULE)          # preference order
 DIST_NAMES = {QUEUELLM_MODULE: "queuellm-api", LEGACY_MODULE: "aerollm-api"}
 OVERRIDE_ENV = "ARAIL_DEEP_MODULE"
+KERNELS_ENV = "PMETAL_METALLIB_PATH"
+METALLIB = "mlx.metallib"
 
 REMEDY = (
     "Try, in order: `./arailctl deep install` (fetches a checksummed prebuilt binary "
     "from an ARAIL GitHub Release; no source repo or credentials needed; this is the "
     "route for most people). Maintainer-only alternatives: `./arailctl deep rebuild` "
-    "(build from a sibling checkout that still has the pre-rename crates/aerollm-api; "
-    "it refuses a checkout with the renamed crates/queuellm-api — set "
-    "ARAIL_AEROLLM_REPO if the checkout is not at ~/ProJects/qukaizen-queuellm) or "
+    "(build crates/queuellm-api from a sibling QueueLLM checkout with its own "
+    "scripts/build-wheel.sh; set ARAIL_AEROLLM_REPO if the checkout is not at "
+    "~/ProJects/qukaizen-queuellm) or "
     "`./arailctl deep update` (pip install queuellm-api from the private index, "
     "needs credentials). Do NOT use `maturin develop`; see scripts/setup.sh for why."
 )
-# The source-build wording above describes build-aerollm.sh as it is today. It changes
-# with WP5 (R3: build crates/queuellm-api), which waits on spike S1
-# (sprints/2026-12-17-queuellm-api-rename/ARCHITECTURE.md §4.4, §7).
 
 _lock = threading.Lock()
+_kernel_pin: dict = {}     # what load() did about the kernels; see kernel_pin()
 
 
 class DeepModuleError(ImportError):
@@ -135,6 +142,63 @@ def is_available() -> bool:
     return find() is not None
 
 
+def colocated_metallib(spec: Any) -> Optional[str]:
+    """The ``mlx.metallib`` beside the module *spec* describes, or None. Imports nothing."""
+    if spec is None:
+        return None
+    locs = list(getattr(spec, "submodule_search_locations", None) or [])
+    origin = getattr(spec, "origin", None)
+    folder = locs[0] if locs else (os.path.dirname(origin) if isinstance(origin, str) else None)
+    if not folder:
+        return None
+    path = os.path.join(folder, METALLIB)
+    return path if os.path.isfile(path) else None
+
+
+def _pin_kernels(name: str) -> None:
+    """Rule 5: before importing *name*, point MLX at the module's own kernels."""
+    current = os.environ.get(KERNELS_ENV, "")
+    if current:
+        _kernel_pin.update(module=name, path=current, source="env")
+        return
+    path = colocated_metallib(_spec(name))
+    if path:
+        os.environ[KERNELS_ENV] = path
+        _kernel_pin.update(module=name, path=path, source="colocated")
+    else:
+        _kernel_pin.update(module=name, path=None, source="none")
+
+
+def kernel_pin() -> dict:
+    """How this process's QueueLLM kernels were chosen.
+
+    ``source`` is one of:
+
+    * ``colocated``: ARAIL set ``PMETAL_METALLIB_PATH`` to the ``mlx.metallib``
+      beside the module.
+    * ``env``: the variable was already set, and ARAIL left it alone.
+    * ``none``: there was no ``mlx.metallib`` beside the module, so MLX searches
+      ``~/.cache/pmetal/lib`` first.
+    * ``not-loaded``: ``load()`` has not run in this process.
+
+    Without loading anything, :func:`planned_kernels` says what ``load()`` would do.
+    """
+    return dict(_kernel_pin) if _kernel_pin else {"module": None, "path": None, "source": "not-loaded"}
+
+
+def planned_kernels() -> dict:
+    """What ``load()`` would do about the kernels, without importing anything."""
+    hit = find()
+    if hit is None:
+        return {"module": None, "path": None, "source": "none"}
+    name, spec = hit
+    current = os.environ.get(KERNELS_ENV, "")
+    if current:
+        return {"module": name, "path": current, "source": "env"}
+    path = colocated_metallib(spec)
+    return {"module": name, "path": path, "source": "colocated" if path else "none"}
+
+
 def dist_name(module: Optional[str]) -> Optional[str]:
     """The pip distribution name that ships *module*, or None."""
     return DIST_NAMES.get(module or "")
@@ -150,6 +214,7 @@ def load() -> ModuleType:
         for name in names:
             if _spec(name) is None:
                 continue
+            _pin_kernels(name)
             try:
                 return importlib.import_module(name)
             except Exception as e:  # noqa: BLE001 - surfaced, never swallowed (rule 3)

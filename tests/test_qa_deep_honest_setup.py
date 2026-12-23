@@ -29,8 +29,8 @@ import pytest
 
 from arail import deep_verdict as dv
 from tests.fakes.fake_deep_runtime import fake_deep  # noqa: F401  (fixture)
-from tests.test_build_aerollm_honest import (  # noqa: F401  (the harness and its fixture)
-    BUILD, FINDER, GOOD, MACHO, darwin_arm64, env, make_bundle, out, sha)
+from tests.test_build_aerollm_honest import (  # noqa: F401  (the harness and its fixtures)
+    BUILD, FINDER, GOOD, MACHO, darwin_arm64, env, make_bundle, out, penv, pkg_so, sha)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -214,15 +214,15 @@ HOSTILE = ["with space", "it's quoted", 'say "hi"', "$(touch PWNED1)", "`touch P
 
 
 @pytest.mark.parametrize("name", HOSTILE, ids=["space", "single quote", "double quote", "$()", "backticks"])
-def test_qa_guard_a_checkout_at_a_hostile_path_builds_and_runs_nothing_it_names(env, name):
-    env.repo = env.tmp / name
-    env.checkout("aerollm-api")
-    env.fake_importer()
-    r = env.run("build")
+def test_qa_guard_a_checkout_at_a_hostile_path_builds_and_runs_nothing_it_names(penv, name):
+    # queuellm-api-rename: the source channel builds crates/queuellm-api into a wheel and pip-installs it.
+    penv.repo = penv.tmp / name
+    penv.checkout("queuellm-api")
+    r = penv.run("build")
     assert r.returncode == 0, out(r)
-    marker = json.loads((env.site / "aerollm_api.build.json").read_text())
-    assert marker["queuellm_commit"] == env.head() and marker["queuellm_dirty"] is False
-    assert not list(env.tmp.rglob("PWNED*")) and not list(REPO.glob("PWNED*")), "a path was run as a command"
+    marker = json.loads((penv.site / "aerollm_api.build.json").read_text())
+    assert marker["queuellm_commit"] == penv.head() and marker["queuellm_dirty"] is False
+    assert not list(penv.tmp.rglob("PWNED*")) and not list(REPO.glob("PWNED*")), "a path was run as a command"
 
 
 # ── QA-11: a checkout path with a backslash or a newline can never be built, and the refusal misleads ──
@@ -233,13 +233,12 @@ def test_qa_guard_a_checkout_at_a_hostile_path_builds_and_runs_nothing_it_names(
 # (`shasum -a 256 < "$1"`) has no file name to escape.
 
 @pytest.mark.parametrize("name", ["back\\slash", "new\nline"], ids=["backslash", "newline"])
-def test_qa11_a_checkout_path_with_a_backslash_or_newline_builds_and_verifies(env, name):
-    env.repo = env.tmp / name
-    env.checkout("aerollm-api")
-    env.fake_importer()
-    r = env.run("build")
+def test_qa11_a_checkout_path_with_a_backslash_or_newline_builds_and_verifies(penv, name):
+    penv.repo = penv.tmp / name
+    penv.checkout("queuellm-api")
+    r = penv.run("build")
     assert r.returncode == 0, "a correct build was refused by its own sha256 check:\n" + out(r)
-    assert (env.site / "aerollm_api.abi3.so").read_bytes() == GOOD
+    assert pkg_so(penv).read_bytes() == GOOD
 
 
 @pytest.mark.parametrize("kind", ["unset (the default under HOME)", "a missing path", "a file, not a folder"])
@@ -268,8 +267,7 @@ def test_qa_guard_a_relative_checkout_path_with_a_leading_dash_fails_and_install
     work = env.tmp / "cwd"
     work.mkdir()
     env.repo = work / "-dash-checkout"
-    env.checkout("aerollm-api")
-    env.fake_importer()
+    env.checkout("queuellm-api")
     before = env.listing()
     run_env = {**os.environ, "NO_COLOR": "1", "PYTHON": str(env.py), "HOME": str(env.tmp),
                "ARAIL_AEROLLM_REPO": "-dash-checkout", "TMPDIR": str(env.tmpdir),
@@ -282,18 +280,17 @@ def test_qa_guard_a_relative_checkout_path_with_a_leading_dash_fails_and_install
     assert env.listing() == before
 
 
-def test_qa_guard_a_checkout_with_both_crates_builds_the_pre_rename_one(env):
-    env.checkout("aerollm-api")
-    (env.repo / "crates" / "queuellm-api").mkdir(parents=True)
-    (env.repo / "crates" / "queuellm-api" / "Cargo.toml").write_text('[package]\nname = "y"\n')
-    env.fake_importer()
-    r = env.run("build")
+def test_qa_guard_a_checkout_with_both_crates_builds_the_renamed_one(penv):
+    # queuellm-api-rename (R3-a): with both crates present, the renamed crate is the one built.
+    penv.checkout("both")
+    r = penv.run("build")
     assert r.returncode == 0, out(r)
-    assert "-p aerollm-api" in env.cargo_log.read_text() and "queuellm-api" not in env.cargo_log.read_text()
+    assert "build-wheel.sh" in penv.cargo_log.read_text()
+    assert json.loads((penv.site / "aerollm_api.build.json").read_text())["crate"] == "crates/queuellm-api"
 
 
 def test_qa_guard_a_read_only_site_packages_is_refused_before_the_build(env):
-    env.checkout("aerollm-api")
+    env.checkout("queuellm-api")
     env.site.chmod(0o555)
     try:
         r = env.run("build")
@@ -304,9 +301,9 @@ def test_qa_guard_a_read_only_site_packages_is_refused_before_the_build(env):
 
 
 @pytest.mark.parametrize("case", ["detached HEAD", "git unusable"])
-def test_qa_guard_the_build_marker_on_a_detached_head_and_without_git(env, case):
-    env.checkout("aerollm-api")
-    env.fake_importer()
+def test_qa_guard_the_build_marker_on_a_detached_head_and_without_git(penv, case):
+    env = penv
+    env.checkout("queuellm-api")
     head = env.head()
     if case == "detached HEAD":
         subprocess.run(["git", "checkout", "-q", "--detach", head], cwd=env.repo, check=True, capture_output=True)

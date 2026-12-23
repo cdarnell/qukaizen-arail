@@ -101,6 +101,29 @@ def test_runtime_provenance_module_is_the_name_it_was_loaded_under():
     assert rn.runtime_provenance(mod2)["module"] == "queuellm_api"
 
 
+def test_runtime_provenance_hashes_the_extension_inside_a_package(tmp_path, monkeypatch):
+    """The wheel layout: __file__ is __init__.py; the digest compared with the bundle is the .so's."""
+    import hashlib
+    import json as _json
+    import types
+    pkg = tmp_path / "queuellm_api"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    so = pkg / "queuellm_api.abi3.so"
+    so.write_bytes(b"native-1.2.0")
+    (pkg / "mlx.metallib").write_bytes(b"kernels")
+    digest = hashlib.sha256(b"native-1.2.0").hexdigest()
+    bundle = tmp_path / "BUNDLE.json"
+    bundle.write_text(_json.dumps({"sha256": digest, "arail_release": "v1.2.0"}))
+    monkeypatch.setattr(rn, "_BUNDLE_JSON", bundle)
+    mod = types.ModuleType("queuellm_api")
+    mod.__file__ = str(pkg / "__init__.py")
+    prov = rn.runtime_provenance(mod)
+    assert prov["so_sha256"] == digest
+    assert prov["source"] == "bundle" and prov["bundle_tag"] == "v1.2.0"
+    assert prov["module"] == "queuellm_api"
+
+
 def test_runtime_provenance_features_passthrough():
     prov = rn.runtime_provenance(_FakeModule(), features=["logprobs"])
     assert prov["features"] == ["logprobs"]
