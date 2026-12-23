@@ -582,3 +582,31 @@ confirms §10.2 on real hardware, but R5 does not have to wait for it.
   - An older tarball without `format` (the v1.1.0 bare `.so`) still
     installs the old way. The pin moves to `v1.2.0` only after the
     maintainer uploads the asset, so `main` keeps working in between.
+
+### 10.5 S1 on the Mac (2026-12-23): the kernels finding holds; a linker problem blocked the build
+
+These were run on the maintainer's M5 Max (macOS 27.2.1, Xcode 27.3) from this
+cloud session, through Remote Control. The full log is in BUILD_LOG loop 5.
+
+- **The design holds.** A QueueLLM 1.2.0 build in the wheel layout passed
+  `deep probe` **5/5 with an empty `HOME`**, so `~/.cache/pmetal` could not
+  help: `mlx.metallib` beside the binary is enough. That run included
+  call 2, where every known broken build has failed.
+- **A blocker outside ARAIL.** On that toolchain, QueueLLM's own
+  `build-wheel.sh` produced a `.so` that dyld refuses: `mis-aligned LINKEDIT
+  string pool`.
+  - Cause: the Xcode 27 linkers (`ld-27106.1`, `ld-27200`) leave the
+    classic `LC_DYLD_INFO_ONLY` string pool 4-byte aligned. That layout
+    comes from Rust's default deployment target, 11.0, together with
+    `-undefined dynamic_lookup`. The September binary from `ld-1267` is
+    aligned and still loads.
+  - Fix: link with chained fixups, `-Wl,-fixup_chains`, cdylib-only. The
+    wheel then needs macOS 12, so it is tagged `macosx_12_0`.
+  - This is cdarnell/qukaizen-queuellm#401. It also blocks the 1.2.0
+    upload to the private index.
+  - The wheel built by the fixed `build.rs` is byte-identical (`.so` and
+    `mlx.metallib`) to the build that passed 5/5.
+- **Consequence for WP5/WP6.** No ARAIL code change. `deep rebuild` and the
+  bundle producer both run QueueLLM's `build-wheel.sh`, so they need a
+  QueueLLM checkout that includes #401. The `v1.2.0` bundle must be built
+  from such a commit.

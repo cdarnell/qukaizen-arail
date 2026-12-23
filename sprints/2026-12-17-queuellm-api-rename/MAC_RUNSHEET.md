@@ -242,6 +242,14 @@ Expect `import: aerollm_api -> …` and version 1.0.0. Without the variable,
 
 ## 3. WP5 and WP6 on the Mac (built in loop 4; ruling R5 = a + R5-k)
 
+> **Before §3 (loop 5):** QueueLLM must include cdarnell/qukaizen-queuellm#401.
+> On macOS 27.2 with Xcode 27, a build without it does not load (`mis-aligned
+> LINKEDIT string pool`). Once #401 merges, use a worktree of QueueLLM `main`
+> in place of `/tmp/qllm-120` below:
+> `git -C "$QLLM" fetch origin main && git -C "$QLLM" worktree add /tmp/qllm-main origin/main`.
+> Use that commit as `QUEUELLM_COMMIT`. The wheel name ends in
+> `macosx_12_0_arm64.whl`.
+
 ### 3a. WP5: `deep rebuild` builds the 1.2.0 wheel
 
 - [ ] Build from a 1.2.0 checkout. `$QLLM` on `main` will do; the

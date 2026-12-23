@@ -4,7 +4,7 @@
 **Started:** 2026-12-17
 **Product:** arail
 **Branch:** qukaizen/upbeat-clarke-k1z975 (cut from origin/main 02fc621)
-**Status:** Loops 1–2 merged (#217, #218). Loops 3–4 (PR #219): S1 answered from evidence, then ruling R5 = a + R5-k built. R5-k, WP5 (`deep rebuild` builds QueueLLM's wheel) and the WP6 producer and installer are done and tested. **Remaining, on the maintainer Mac:** G1, the run-sheet confirmations, cutting and uploading the `v1.2.0` asset (MAC_RUNSHEET.md §3b), then the pin PR from the cloud, then the outside-user post-publish check.
+**Status:** Loops 1–4 merged (#217, #218, #219). Loop 5 (2026-12-23, on the Mac): the design is confirmed (the 1.2.0 wheel layout passed 5/5 as an outside user). QueueLLM's build needed a linker fix for macOS 27.2: cdarnell/qukaizen-queuellm#401, verified. **Next:** merge #401 → build and upload 1.2.0 to the index (QueueLLM) → §3a/§3b from a checkout with #401 → the pin PR → the post-publish check.
 
 ## Task
 
@@ -86,3 +86,5 @@ all four recommendations.
 | 2026-12-21 | Maintainer: "do as much as you can". The Mac is still unreachable, so S1 was answered from evidence instead: the v1.1.0 asset (no metallib), `strings` on its `.so`, and the `pmetal-mlx-sys` 0.2.4 source (cache before colocated) | ARCHITECTURE.md §10. Per §7, the WP5/WP6 design returns to the maintainer as **ruling R5**, and nothing in §4.4/§4.5 is built before it |
 | 2026-12-21 | The run sheet's S1 now probes with an empty `HOME` | Otherwise `~/.cache/pmetal` makes every layout pass on the maintainer's Mac and proves nothing about outside users |
 | 2026-12-22 | **Ruling R5 = a + R5-k** ("ok keep going" to "install QueueLLM's own wheel, with the R5-k kernel pin?") | ARCHITECTURE.md §10.3–§10.4. Loop 4 builds R5-k, WP5 and the WP6 code. The `v1.2.0` pin waits for the maintainer to build and upload the asset |
+| 2026-12-23 | The maintainer allowed this session to use `~/ProJects` on M5MB36 (Remote Control). S1 and the build ran there | BUILD_LOG loop 5 |
+| 2026-12-23 | The maintainer approved a QueueLLM PR for the macOS 27.2 linker problem: chained fixups, `macosx_12_0` tag | cdarnell/qukaizen-queuellm#401. It blocks the 1.2.0 upload and the `v1.2.0` bundle |

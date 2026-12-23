@@ -38,9 +38,12 @@ cd ~/ProJects/arail
 ARAIL_RELEASE_TAG=<next-arail-tag> bash scripts/package-aerollm-bundle.sh
 #    or (b) package the exact wheel the private index serves, byte for byte,
 #    naming the QueueLLM commit it was built from:
-ARAIL_RELEASE_TAG=<next-arail-tag> QUEUELLM_WHEEL=/path/to/queuellm_api-<ver>-cp39-abi3-macosx_11_0_arm64.whl \
+ARAIL_RELEASE_TAG=<next-arail-tag> QUEUELLM_WHEEL=/path/to/queuellm_api-<ver>-cp39-abi3-macosx_12_0_arm64.whl \
     QUEUELLM_COMMIT=<40-char commit> bash scripts/package-aerollm-bundle.sh
-#    Either way the producer refuses a wheel without mlx.metallib.
+#    Either way the producer refuses a wheel without mlx.metallib. The wheel
+#    must come from a QueueLLM commit that links with chained fixups
+#    (cdarnell/qukaizen-queuellm#401): on macOS 27.2 with Xcode 27, an
+#    earlier build does not load ("mis-aligned LINKEDIT string pool").
 
 # 3. Upload the produced tarball + sidecar to the ARAIL release, UNDER THE
 #    SAME NAME the producer wrote them — do not rename.

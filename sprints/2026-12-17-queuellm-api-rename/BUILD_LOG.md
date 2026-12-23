@@ -497,3 +497,61 @@ loop 4 that did not in loop 1:
 
 Three loop-1 failures no longer fail: the `import_target` dict test, fixed
 in loop 1; the opencode sibling; and the perf gate, which is timing.
+
+---
+
+# Loop 5 — 2026-12-23 (on the maintainer's Mac via Remote Control)
+
+The maintainer allowed this cloud session to use `~/ProJects` on M5MB36 (an
+M5 Max, macOS 27.2.1 build 26B131, Xcode 27.3, Rust 1.95.0). Everything below
+ran there. The scratch locations were `/tmp/qllm-120` (a worktree at 1.2.0,
+`feae2a9b`), `/tmp/qar-align`, `/tmp/s1b`, and the test lab
+`~/ProJects/arail-qar-wt`, a worktree of `main` at `8a834c9f` with its own
+`.venv`. The live lab `arail-buddy-wt` was only read, never changed.
+
+1. **G1 fails.** The private index lists no version of `queuellm-api`
+   (`from versions: none`), so 1.2.0 is not uploaded.
+2. **QueueLLM's `build-wheel.sh` at 1.2.0 fails its own smoke test**:
+   `dlopen … mis-aligned LINKEDIT string pool, fileOffset=0x012D4584`. The
+   dylib itself will not load (`ctypes.CDLL`).
+3. **Diagnosis:**
+
+   | Finding | Evidence |
+   |---|---|
+   | Not stale artifacts | `CARGO_TARGET_DIR` unset; the dylib (Dec 22 22:16) came from a cold build, and the pmetal cache was written at 22:15 |
+   | The string pool is misaligned | `LC_SYMTAB stroff` 19,744,132 = 0x12D4584 (4 mod 8) |
+   | Not Rust's strip | a tiny cdylib with default strip and with strip off: both load; re-running Xcode `strip -S` / `-x` on copies keeps it misaligned |
+   | Both Xcode 27 linkers do it | relinked with the CLT `ld-27106.1` (`LC_BUILD_VERSION` tool ld 27106.1): same offset. The original was `ld-27200`, linker-signed |
+   | The old linker did not | the live lab's `aerollm_api.abi3.so` (Sep 24, ld **1267.0**): stroff 0x122D2E0 (aligned), loads |
+   | Same fixup format | both use `LC_DYLD_INFO_ONLY` |
+   | Chained fixups fix it | `cargo rustc -p queuellm-api --features extension-module --lib -- -C link-arg=-Wl,-fixup_chains`: `LC_DYLD_CHAINED_FIXUPS`, stroff 0x12D5998 (aligned), loads |
+
+   Things that did not work and were reverted: building with
+   `DEVELOPER_DIR` set to the CLT (QueueLLM's build script requires Xcode's
+   `metal`), and a linker wrapper applied to the whole workspace (it broke
+   the proc-macro dylibs, E0463).
+4. **Generation, as an outside user:** `/tmp/s1b` is a fresh venv with the
+   relinked `.so`, `__init__.py` and `mlx.metallib` as QueueLLM's wheel lays
+   them out.
+   - `import queuellm_api`: 1.2.0, `Runtime` present; ARAIL's loader picks
+     `queuellm_api`.
+   - `HOME=$(mktemp -d) PYTHON=/tmp/s1b/bin/python
+     ARAIL_MODELS_DIR=…/arail-buddy-wt/lab/models ./arailctl deep probe`:
+     **5/5**, median 11.2 s (Qwen3-30B-A3B-Instruct-2507-4bit, 16.0 GiB,
+     ring depth 4). The verdict was recorded in the test lab only.
+5. **The fix in QueueLLM:** cdarnell/qukaizen-queuellm#401.
+   - `build.rs` emits `cargo:rustc-link-arg-cdylib=-Wl,-fixup_chains` on
+     macOS.
+   - The wheel is tagged `cp39-abi3-macosx_12_0_arm64`.
+   - Verified with the PR's exact diff on `/tmp/qllm-120` (patch sha256
+     `ab8b09a0…` on both ends). `bash scripts/build-wheel.sh` exits 0 with
+     `smoke OK: 1.2.0`, wheel sha256 `f51e3914…`. The build-script output
+     shows the flag, and the wheel's `.so` has chained fixups and is
+     aligned.
+   - The wheel's `.so` (`03fede67…`) and `mlx.metallib` (`5e40e7c5…`) are
+     byte-identical to the ones that passed 5/5 in step 4.
+   - Linux: fmt, check and clippy `-D warnings` on `queuellm-api` are
+     clean.
+6. **ARAIL changes in this loop:** docs only (`docs/releasing.md`: the
+   `macosx_12_0` wheel name and the #401 requirement), ARCHITECTURE §10.5,
+   SPRINT.md, MAC_RUNSHEET.md.
