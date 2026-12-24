@@ -607,3 +607,59 @@ ran there. The scratch locations were `/tmp/qllm-120` (a worktree at 1.2.0,
 7. **ARAIL changes in this loop:** docs only:
    - `docs/releasing.md`: a wheel built with #401;
    - ARCHITECTURE §10.5, SPRINT.md and MAC_RUNSHEET.md.
+
+---
+
+# Loop 6 — 2026-12-24 (§3a and the §3b rehearsal, on the Mac)
+
+QueueLLM #401 was squash-merged at the maintainer's request, so `main` is now
+`0ee4939caba922a754ccd230aa301de4b7a6815d`. That commit was fetched into the
+Mac's QueueLLM checkout. The maintainer approved checking it out after seeing
+the raw diff against the checkout's `HEAD`: 439 paths, of which only
+`CLAUDE.md` is on the highlight list; no submodules, no
+`.gitattributes`/`.lfsconfig`. It was checked out, detached, in
+`/tmp/qllm-120`.
+
+1. **Wheel from `main`.** `scripts/build-wheel.sh` gave `smoke OK: 1.2.0`.
+   - Wheel `queuellm_api-1.2.0-cp39-abi3-macosx_11_0_arm64.whl`, sha256
+     `ebb4c160…98ec`.
+   - The `.so` (sha256 `a1bd543d…e965`) has 942 indirect symbols and an
+     aligned string pool.
+   - `mlx.metallib` (`5e40e7c5…`) matches the build's own pmetal output.
+   - Its own `deep probe`, in fresh venv `/tmp/s1d` with an empty `HOME` and
+     the lab's 30B model (19.5 GiB free): **5/5**, median 11.6 s.
+2. **§3a `deep rebuild`** in the test lab (`arail-qar-wt`,
+   `ARAIL_AEROLLM_REPO=/tmp/qllm-120`):
+   - It ran QueueLLM's `build-wheel.sh` and `pip`-installed the wheel:
+     `QueueLLM installed (source build 1.2.0, sha256 a1bd543d4d26…)`.
+   - `deep status`: `channel: source build — QueueLLM commit 0ee4939`, and
+     `kernels: …/queuellm_api/mlx.metallib (beside the module; ARAIL set
+     PMETAL_METALLIB_PATH)`.
+   - `HOME=$(mktemp -d) ./arailctl deep probe`: **5/5**, median 8.5 s.
+3. **§3b packaged, not published.**
+   - The wheel was copied to `/tmp/qar-align/release/` and packaged from
+     there, so the same bytes can go to the index:
+     `ARAIL_RELEASE_TAG=v1.2.0
+     QUEUELLM_WHEEL=/tmp/qar-align/release/queuellm_api-1.2.0-cp39-abi3-macosx_11_0_arm64.whl
+     QUEUELLM_COMMIT=0ee4939caba922a754ccd230aa301de4b7a6815d
+     scripts/package-aerollm-bundle.sh`.
+   - `aerollm-api-v1.2.0-macos-arm64.tar.gz`, sha256
+     `944812f5ca6fa2f46d1cb4b6cd10c2196519022c48b81c3de9d692a3a345253f`.
+   - The tarball holds the wheel, `MANIFEST.json` (`format: wheel`,
+     `wheel_sha256 ebb4c160…`, `sha256 a1bd543d…`, `aerollm_commit
+     0ee4939c…`, `dirty false`), `LICENSE` and `NOTICE`.
+4. **The bundle install path, rehearsed from the local tarball.**
+   - The command:
+     `PYTHON=/tmp/s3pre/bin/python ARAIL_AEROLLM_REPO=/nonexistent
+     AEROLLM_BUNDLE_FILE=… AEROLLM_BUNDLE_TAG=v1.2.0
+     AEROLLM_BUNDLE_SHA256=944812f5… AEROLLM_BUNDLE_FORMAT=wheel
+     ./arailctl deep install`, with an empty `HOME`.
+   - The checksum verified, and `pip` installed the wheel:
+     `installed (bundled 1.2.0, sha256 a1bd543d4d26…)`. `import
+     queuellm_api` gives 1.2.0, with `mlx.metallib` beside the module.
+   - Its probe refused for memory (14.4 of 18 GiB free). The installed
+     `.so` and `mlx.metallib` are byte-identical to step 2's, which passed
+     5/5.
+5. **Not done, publishing:** the 1.2.0 upload to the private index, and the
+   `v1.2.0` GitHub release with its two assets. Both are the maintainer's
+   steps. The pin PR waits for the release.
