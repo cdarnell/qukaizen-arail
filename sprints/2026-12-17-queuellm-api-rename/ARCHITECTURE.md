@@ -582,3 +582,38 @@ confirms §10.2 on real hardware, but R5 does not have to wait for it.
   - An older tarball without `format` (the v1.1.0 bare `.so`) still
     installs the old way. The pin moves to `v1.2.0` only after the
     maintainer uploads the asset, so `main` keeps working in between.
+
+### 10.5 S1 on the Mac (2026-12-23): the kernels finding holds; Rust's strip blocked the build
+
+These were run on the maintainer's M5 Max (macOS 27.2.1, Xcode 27.3) from this
+cloud session, through Remote Control. The full log is in BUILD_LOG loop 5.
+
+- **The design holds.** A QueueLLM 1.2.0 build in the wheel layout passed
+  `deep probe` **5/5 with an empty `HOME`**, so `~/.cache/pmetal` could not
+  help: `mlx.metallib` beside the binary is enough. That run included
+  call 2, where every known broken build has failed.
+- **A blocker outside ARAIL.** On that toolchain, QueueLLM's own
+  `build-wheel.sh` produced a `.so` that dyld refuses: `mis-aligned LINKEDIT
+  string pool`.
+  - Cause: Rust's release default, `strip = "debuginfo"`. rustc's
+    post-link `strip -S` drops the 4-byte pad the linker puts before the
+    LINKEDIT string pool. A build whose indirect symbol table has an odd
+    number of entries (1.2.0: 943) then has a misaligned pool. A build with
+    an even count loads either way; the September binary has 930.
+  - Fix: `strip = "none"` for `queuellm-api` only. The wheel tag stays
+    `macosx_11_0`. This is cdarnell/qukaizen-queuellm#401, and it also
+    blocks the 1.2.0 upload to the private index.
+  - The first version of #401 linked with chained fixups. That passed
+    here only because it happened to give an even count (940). The PR's
+    own `install-smoke` CI job then failed with an odd count, which is how
+    the real cause was found (BUILD_LOG loop 5, step 6).
+  - With the fix, `build-wheel.sh` passes its smoke test, and the wheel
+    pip-installs and imports in a fresh venv.
+  - Generation on the final wheel: `deep probe` **5/5** with
+    `gpt-oss-20b` and an empty `HOME`, on 2026-12-24. The 30B lab model
+    needs 18 GiB free and the Mac had 17.5, so it ran on the same code
+    with the chained-fixups link in step 4 instead.
+- **Consequence for WP5/WP6.** No ARAIL code change. `deep rebuild` and the
+  bundle producer both run QueueLLM's `build-wheel.sh`, so they need a
+  QueueLLM checkout that includes #401. The `v1.2.0` bundle must be built
+  from such a commit.
