@@ -4,7 +4,7 @@
 **Started:** 2026-12-17
 **Product:** arail
 **Branch:** qukaizen/upbeat-clarke-k1z975 (cut from origin/main 02fc621)
-**Status:** Loops 1–4 merged (#217, #218, #219). Loop 5 (2026-12-23, on the Mac): the design is confirmed (the 1.2.0 wheel layout passed 5/5 as an outside user). QueueLLM's build needed a fix for macOS 27.2: Rust's release strip misaligns the extension. That is cdarnell/qukaizen-queuellm#401, verified up to import; a probe on the final wheel is still to do. **Next:** merge #401 → build and upload 1.2.0 to the index (QueueLLM) → §3a/§3b from a checkout with #401 → the pin PR → the post-publish check.
+**Status:** Loops 1–4 merged (#217, #218, #219). Loop 5 (2026-12-23, on the Mac): the design is confirmed (the 1.2.0 wheel layout passed 5/5 as an outside user). QueueLLM's build needed a fix for macOS 27.2: Rust's release strip misaligns the extension. That is cdarnell/qukaizen-queuellm#401, verified: the final wheel passes `deep probe` 5/5 (gpt-oss-20b). **Next:** merge #401 → build and upload 1.2.0 to the index (QueueLLM) → §3a/§3b from a checkout with #401 → the pin PR → the post-publish check.
 
 ## Task
 

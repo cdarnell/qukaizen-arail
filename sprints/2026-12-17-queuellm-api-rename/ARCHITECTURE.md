@@ -609,9 +609,10 @@ cloud session, through Remote Control. The full log is in BUILD_LOG loop 5.
     the real cause was found (BUILD_LOG loop 5, step 6).
   - With the fix, `build-wheel.sh` passes its smoke test, and the wheel
     pip-installs and imports in a fresh venv.
-  - The 5/5 generation run was on the chained-fixups build: the same code
-    with a different link. A probe on the final wheel is still to do; it
-    refused to start for lack of free memory (15.7 of 18 GiB).
+  - Generation on the final wheel: `deep probe` **5/5** with
+    `gpt-oss-20b` and an empty `HOME`, on 2026-12-24. The 30B lab model
+    needs 18 GiB free and the Mac had 17.5, so it ran on the same code
+    with the chained-fixups link in step 4 instead.
 - **Consequence for WP5/WP6.** No ARAIL code change. `deep rebuild` and the
   bundle producer both run QueueLLM's `build-wheel.sh`, so they need a
   QueueLLM checkout that includes #401. The `v1.2.0` bundle must be built

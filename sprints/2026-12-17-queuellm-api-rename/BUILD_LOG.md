@@ -589,9 +589,21 @@ ran there. The scratch locations were `/tmp/qllm-120` (a worktree at 1.2.0,
      - `build-wheel.sh` gives `smoke OK: 1.2.0`, wheel sha256 `ec75be78…`;
      - `pip install` into a fresh venv `/tmp/s1c`, then `import
        queuellm_api`: 1.2.0.
-   - **Not yet run:** `deep probe` on that venv refused to start: 15.7 GiB
-     available, 18.0 GiB needed. It was not forced, to keep the Mac out of
-     swap. It still needs a run on the final wheel.
+   - **`deep probe` on the final wheel (2026-12-24): 5/5.**
+     - With the lab model it refused to start twice (15.7, then 17.5 GiB
+       free, of 18.0 needed), and it was not forced.
+     - So it ran with `gpt-oss-20b-MXFP4-Q4` (10.4 GiB, MoE) from
+       `/Users/Shared/models`, by calling the module directly:
+       `env -i PATH=/usr/bin:/bin HOME=$(mktemp -d)
+       ARAIL_MODELS_DIR=/Users/Shared/models
+       AEROLLM_MODEL=gpt-oss-20b-MXFP4-Q4 /tmp/s1c/bin/python -m
+       arail.deep_probe`. `arailctl` re-reads `.env` after the
+       environment, so it ignores an `AEROLLM_MODEL` set on the command
+       line.
+     - Result: **5/5**, median 59.8 s, ring depth 2, load 0.3 s. Call 2
+       passed (66.8 s, 145 words).
+     - So the final wheel generates. The 30B lab model has not run on it
+       yet, but the same code passed with it in step 4.
 7. **ARAIL changes in this loop:** docs only:
    - `docs/releasing.md`: a wheel built with #401;
    - ARCHITECTURE §10.5, SPRINT.md and MAC_RUNSHEET.md.
