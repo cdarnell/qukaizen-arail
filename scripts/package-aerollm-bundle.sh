@@ -42,6 +42,9 @@
 #                         building one. Requires QUEUELLM_COMMIT.
 #   QUEUELLM_COMMIT      the full QueueLLM commit that wheel was built from
 #                         (recorded as aerollm_commit; the licence claim names it).
+#                         It must exist in ARAIL_AEROLLM_REPO: NOTICE and
+#                         LICENSES-THIRD-PARTY.md are read from that commit,
+#                         whatever the checkout has on disk.
 set -euo pipefail
 
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
@@ -130,6 +133,29 @@ else
     fi
 fi
 
+# The licence material ships from the named commit's git objects, never from the checkout's working tree.
+# The checkout can sit at another commit than the wheel came from: the first v1.2.0 bundle took NOTICE from a
+# checkout 48 commits behind its wheel's commit, and so shipped a NOTICE without the attributions that commit
+# makes (sprints/2026-12-17-queuellm-api-rename/BUILD_LOG.md, loop 7). Checked before OUT_DIR is touched.
+if ! git -C "$AEROLLM_REPO" cat-file -e "${COMMIT}^{commit}" 2>/dev/null; then
+    err "QueueLLM commit ${COMMIT} is not in ${BOLD}${AEROLLM_REPO}${RST}; the bundle's NOTICE has to come from that commit."
+    warn "Fetch it there first (git fetch origin ${COMMIT}), or point ARAIL_AEROLLM_REPO at a checkout that has it."
+    exit 1
+fi
+if ! git -C "$AEROLLM_REPO" cat-file -e "${COMMIT}:NOTICE" 2>/dev/null; then
+    err "QueueLLM commit ${COMMIT:0:9} has no NOTICE file. Apache-2.0 §4(d) needs it in the bundle; not packaged."
+    exit 1
+fi
+# NOTICE names the third-party works parts of QueueLLM were translated from, and says their licence texts are in
+# LICENSES-THIRD-PARTY.md. Their MIT licences need that text to travel with the binary, so the file ships too.
+LICENCE_FILES=(LICENSE NOTICE)
+if git -C "$AEROLLM_REPO" cat-file -e "${COMMIT}:LICENSES-THIRD-PARTY.md" 2>/dev/null; then
+    LICENCE_FILES+=(LICENSES-THIRD-PARTY.md)
+elif git -C "$AEROLLM_REPO" show "${COMMIT}:NOTICE" | grep -q 'LICENSES-THIRD-PARTY\.md'; then
+    err "QueueLLM's NOTICE at ${COMMIT:0:9} points to LICENSES-THIRD-PARTY.md, which that commit does not have. Not packaged."
+    exit 1
+fi
+
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/stage"
 STAGE="$OUT_DIR/stage"
@@ -174,10 +200,14 @@ AEROLLM_VERSION="$(field version)"
 # LICENSE ships from ARAIL's own THIRD-PARTY-LICENSES copy, NOT upstream's
 # LICENSE file — upstream's is only the Apache-2.0 header boilerplate (17
 # lines), not the full license text Apache-2.0 §4(a) requires redistributors
-# to include. NOTICE is a verbatim copy of upstream's (its claim is
-# accurate). See docs at THIRD-PARTY-LICENSES/aerollm/README.md.
+# to include. NOTICE and LICENSES-THIRD-PARTY.md are verbatim copies of
+# upstream's at the named commit (checked above). See docs at
+# THIRD-PARTY-LICENSES/aerollm/README.md.
 cp -f "$REPO_ROOT/THIRD-PARTY-LICENSES/aerollm/LICENSE" "$STAGE/LICENSE"
-cp -f "$AEROLLM_REPO/NOTICE" "$STAGE/NOTICE"
+git -C "$AEROLLM_REPO" show "${COMMIT}:NOTICE" > "$STAGE/NOTICE"
+if [[ " ${LICENCE_FILES[*]} " == *" LICENSES-THIRD-PARTY.md "* ]]; then
+    git -C "$AEROLLM_REPO" show "${COMMIT}:LICENSES-THIRD-PARTY.md" > "$STAGE/LICENSES-THIRD-PARTY.md"
+fi
 
 BUILT_AT="$("$PY" -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
 "$PY" - "$STAGE/MANIFEST.json" "$AEROLLM_VERSION" "$COMMIT" "$DIRTY" "$BUILT_AT" "$SHA256" "$WNAME" \
@@ -211,7 +241,7 @@ PYEOF
 # ARAIL release. The commit and version are recorded in MANIFEST.json.
 TARBALL="$OUT_DIR/aerollm-api-${ARAIL_RELEASE_TAG}-macos-arm64.tar.gz"
 # COPYFILE_DISABLE: no macOS ._* resource-fork members in the tarball.
-( cd "$STAGE" && COPYFILE_DISABLE=1 tar czf "$TARBALL" "$WNAME" MANIFEST.json LICENSE NOTICE )
+( cd "$STAGE" && COPYFILE_DISABLE=1 tar czf "$TARBALL" "$WNAME" MANIFEST.json "${LICENCE_FILES[@]}" )
 if command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$TARBALL" | awk -v f="$(basename "$TARBALL")" '{print $1"  "f}' > "${TARBALL}.sha256"
 else

@@ -177,7 +177,7 @@ def test_producer_takes_a_given_wheel_only_with_its_commit(world):
     given = world.tmp / "given" / "queuellm_api-1.2.0-py3-none-any.whl"
     r = world.produce(QUEUELLM_WHEEL=given)
     assert r.returncode == 1 and "QUEUELLM_WHEEL needs QUEUELLM_COMMIT" in out(r)
-    commit = "ab" * 20
+    commit = _git(world.repo, "rev-parse", "HEAD")
     (world.tmp / "cargo.log").unlink(missing_ok=True)
     r = world.produce(QUEUELLM_WHEEL=given, QUEUELLM_COMMIT=commit)
     assert r.returncode == 0, out(r)
@@ -186,6 +186,78 @@ def test_producer_takes_a_given_wheel_only_with_its_commit(world):
         m = json.loads(tf.extractfile("MANIFEST.json").read())
         assert tf.extractfile(given.name).read() == given.read_bytes(), "byte-identical to the wheel given"
     assert m["aerollm_commit"] == commit and "packaged unmodified" in m["modifications"]
+
+
+# ── the producer: licence material comes from the named commit (loop 7) ──────
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+
+def _commit(repo: Path, files: dict, msg: str) -> str:
+    for name, text in files.items():
+        (repo / name).write_text(text)
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.email=t@t.test", "-c", "user.name=t", "commit", "-q", "-m", msg)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _given_wheel(world) -> Path:
+    assert world.produce().returncode == 0
+    with tarfile.open(world.tarball()) as tf:
+        tf.extract("queuellm_api-1.2.0-py3-none-any.whl", world.tmp / "given")
+    return world.tmp / "given" / "queuellm_api-1.2.0-py3-none-any.whl"
+
+
+def test_producer_refuses_a_commit_the_checkout_does_not_have(world):
+    given = _given_wheel(world)
+    r = world.produce(QUEUELLM_WHEEL=given, QUEUELLM_COMMIT="ab" * 20)
+    assert r.returncode == 1
+    assert f"QueueLLM commit {'ab' * 20} is not in" in out(r) and "has to come from that commit" in out(r)
+
+
+def test_producer_ships_the_named_commits_notice_not_the_checkouts(world):
+    """The v1.2.0 defect: the checkout sat at another commit than the wheel, and its NOTICE shipped."""
+    given = _given_wheel(world)
+    built = _commit(world.repo, {"NOTICE": "QueueLLM NOTICE at the build commit\n",
+                                 "LICENSES-THIRD-PARTY.md": "MIT texts at the build commit\n"}, "build")
+    _commit(world.repo, {"NOTICE": "QueueLLM NOTICE, later\n",
+                         "LICENSES-THIRD-PARTY.md": "MIT texts, later\n"}, "later")
+    (world.repo / "NOTICE").write_text("uncommitted NOTICE in the working tree\n")
+    r = world.produce(QUEUELLM_WHEEL=given, QUEUELLM_COMMIT=built)
+    assert r.returncode == 0, out(r)
+    with tarfile.open(world.tarball()) as tf:
+        names = sorted(tf.getnames())
+        notice = tf.extractfile("NOTICE").read()
+        third = tf.extractfile("LICENSES-THIRD-PARTY.md").read()
+    assert names == sorted([given.name, "MANIFEST.json", "LICENSE", "NOTICE", "LICENSES-THIRD-PARTY.md"])
+    assert notice == b"QueueLLM NOTICE at the build commit\n"
+    assert third == b"MIT texts at the build commit\n"
+
+
+def test_producer_refuses_a_notice_that_points_to_a_missing_third_party_file(world):
+    given = _given_wheel(world)
+    built = _commit(world.repo, {"NOTICE": "The license texts are in LICENSES-THIRD-PARTY.md.\n"}, "build")
+    r = world.produce(QUEUELLM_WHEEL=given, QUEUELLM_COMMIT=built)
+    assert r.returncode == 1
+    assert "points to LICENSES-THIRD-PARTY.md, which that commit does not have. Not packaged." in out(r)
+
+
+def test_producer_build_path_also_reads_licence_files_from_head(world):
+    _commit(world.repo, {"NOTICE": "N at HEAD; see LICENSES-THIRD-PARTY.md\n",
+                         "LICENSES-THIRD-PARTY.md": "T at HEAD\n"}, "head")
+    r = world.produce()
+    assert r.returncode == 0, out(r)
+    with tarfile.open(world.tarball()) as tf:
+        assert tf.extractfile("NOTICE").read() == b"N at HEAD; see LICENSES-THIRD-PARTY.md\n"
+        assert tf.extractfile("LICENSES-THIRD-PARTY.md").read() == b"T at HEAD\n"
+
+
+def test_install_accepts_a_bundle_carrying_the_third_party_file(world):
+    _commit(world.repo, {"NOTICE": "N; see LICENSES-THIRD-PARTY.md\n", "LICENSES-THIRD-PARTY.md": "T\n"}, "head")
+    assert world.produce().returncode == 0
+    r = world.install()
+    assert r.returncode == 0, out(r)
 
 
 def test_producer_refuses_the_pre_rename_checkout(world, tmp_path):
