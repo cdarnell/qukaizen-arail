@@ -663,3 +663,90 @@ the raw diff against the checkout's `HEAD`: 439 paths, of which only
 5. **Not done, publishing:** the 1.2.0 upload to the private index, and the
    `v1.2.0` GitHub release with its two assets. Both are the maintainer's
    steps. The pin PR waits for the release.
+
+---
+
+# Loop 7 — 2026-12-24 to 2026-12-28 (publish, a NOTICE defect, the pin)
+
+1. **QueueLLM 1.2.0 on the private index** (2026-12-24, at the maintainer's
+   "Publish both"). `twine upload --repository qukaizen` put
+   `queuellm_api-1.2.0-cp39-abi3-macosx_11_0_arm64.whl` on
+   `https://pypi.qukaizen.com/simple/queuellm-api/`, which lists it with
+   sha256 `ebb4c160…98ec`, the same file as loop 6.
+2. **ARAIL release `v1.2.0`** (2026-12-28, once the Mac reconnected). It was
+   created on `main` (`8a834c9f`) and the loop-6 bundle uploaded (sha256
+   `944812f5…253f`). A REST re-download matched the digest.
+3. **The defect, found while preparing the pin.**
+   - The bundle's `NOTICE` (566 bytes) is not QueueLLM's NOTICE at the wheel's
+     commit `0ee4939c`. It is byte-identical to the Mac checkout's `NOTICE` at
+     `a90d1133`, 48 commits behind.
+   - At `0ee4939c`, the NOTICE credits mlx-examples/mlx-lm (Apple, MIT),
+     mlx-vlm (Prince Canuma, MIT) and mlx-rs (MIT or Apache-2.0), and points to
+     `LICENSES-THIRD-PARTY.md` for their texts. The bundle had neither.
+   - The wheel itself has no licence files (only `queuellm_api/*` and
+     `dist-info/{WHEEL,METADATA,RECORD}`), so the tarball's files are the
+     outside user's only attribution.
+   - Cause: `package-aerollm-bundle.sh` ran `cp "$AEROLLM_REPO/NOTICE"`, which
+     reads the working tree. With `QUEUELLM_WHEEL` + `QUEUELLM_COMMIT`, nothing
+     tied the checkout to the commit.
+4. **Ruling:** the maintainer chose "Fix and replace asset" over pinning as is.
+5. **The fix** (`55b67133`).
+   - The producer reads `NOTICE`, and `LICENSES-THIRD-PARTY.md` when present,
+     with `git show <commit>:<file>`, and ships both.
+   - It refuses when the commit is not in the checkout, when the commit has no
+     NOTICE, or when NOTICE names a third-party file the commit lacks.
+   - Five new tests in `tests/test_queuellm_wheel_bundle.py`. The four producer
+     tests fail on the old script; the fifth (the installer accepts the extra
+     member) passes on both, as intended. 26/26 pass.
+6. **Repackaged and replaced.**
+   - The script at `55b67133` (sha256 `18a0abfb…`, extracted with `git show`
+     into `/tmp/qar-align/pkg`; nothing checked out on the Mac) was run on the
+     same wheel (`ebb4c160…`, recovered from the loop-6 stage directory after a
+     reboot cleared `/tmp`), with `QUEUELLM_COMMIT=0ee4939c…`.
+   - The new tarball (sha256 `2451df2a2daba060ef610f7d2456c5c8dca6d06c78b96b36a594317c216e01b6`)
+     holds the wheel, `MANIFEST.json`, `LICENSE`, `NOTICE` (1255 bytes) and
+     `LICENSES-THIRD-PARTY.md` (21098 bytes). Both licence files `cmp`-match
+     `0ee4939c`.
+   - Offline install with `main`'s installer, empty `HOME`: checksum verified,
+     `installed (bundled 1.2.0, sha256 a1bd543d4d26…)`, `import queuellm_api`
+     gives 1.2.0. The `.so` is byte-identical to the one that passed 5/5 in
+     loop 6, so no new probe was run.
+   - `gh release upload v1.2.0 … --clobber` replaced both assets. A REST
+     re-download gives `2451df2a…01b6` and the five members.
+7. **The pin** (this branch).
+   - `pyproject.toml`: `aerollm_bundle_tag = "v1.2.0"`,
+     `aerollm_bundle_sha256 = "2451df2a…01b6"`, `aerollm_bundle_format = "wheel"`.
+   - `THIRD-PARTY-LICENSES/aerollm/`: `BUNDLE.json` from the tarball's
+     MANIFEST; `NOTICE` and the new `LICENSES-THIRD-PARTY.md` from the tarball;
+     README rewritten for the wheel bundle. `LICENSE` unchanged.
+   - Root `NOTICE`: the QueueLLM section, with the MIT credits (A4).
+   - Tests: the frozen-surface pins moved to the new values, and the T-QAR
+     frozen-path test admits exactly these files and pin lines. The compliance
+     test compares against the bundle commit, not the sibling's working tree,
+     and checks the MIT text travels with a NOTICE that points to it.
+   - The three known base failures stay failing (`frozen_surface` ×2,
+     `test_standalone_route_self_serves_pyproject_pin`). The token-drift output
+     is identical before and after; the path list gains only the re-pinned
+     files.
+8. **Full suite vs loop 4** (same container and venv, `pytest -q
+   --continue-on-collection-errors -rfE`):
+
+   | Run | Result |
+   |---|---|
+   | Loop 4 | 267 failed, 8,606 passed, 202 skipped, 35 xfailed, 10 errors |
+   | Loop 7, before the guard fix below | 266 failed, 8,823 passed, 204 skipped, 41 xfailed, 10 errors |
+
+   Three ids failed that did not in loop 4:
+
+   | Id | Cause | Verdict |
+   |---|---|---|
+   | `test_mastra_qa.py::test_setup_path_untouched_by_branch` | The Mastra spike's guard allows only mastra-related additions or comments in `pyproject.toml` against `origin/main`. The re-pin moves three keys and rewords their comment | **amended**: it now ignores the three `aerollm_bundle_*` keys and comment-only or blank lines; everything else it checks is unchanged. Passes |
+   | `test_qa_aiml_slm_engine.py::test_sigterm_to_the_parent_does_not_orphan_the_child` | "harness child never started" | pre-existing: fails twice on plain `main` (`8a834c9f`) in a worktree in this container |
+   | `portal/test_opencode_lifecycle.py::TestRestartEnv::test_restart_picks_up_new_env` | Timing under full-suite load (its sibling did the same in loop 4) | passes alone, on the branch and on `main` |
+
+   Four loop-4 ids no longer fail. Two are the timing tests loop 4 already
+   recorded. The other two (`test_qa_deep_honest_retest` glob, `test_qa_deep_honest_setup`
+   `deep rebuild` wording) were fixed in loop 4 after its run.
+9. **Not done:** the post-publish check (`MAC_RUNSHEET.md` §3b, last box): a
+   real-download `deep install` as an outside user, then `deep probe`. It needs
+   this pin on `main`.

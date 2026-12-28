@@ -133,18 +133,26 @@ NOTE on naming: the Gemma Terms do NOT require the model name to contain
 so qkz-project-aware-2b requires no rename; attribution is via the notice above.
 
 ────────────────────────────────────────────────────────────────────────────
-Third-party software component: AeroLLM
+Third-party software component: QueueLLM (formerly AeroLLM)
 ────────────────────────────────────────────────────────────────────────────
 ARAIL's maximus-tier deep inference backend can be satisfied by a prebuilt
-AeroLLM Runtime extension (`aerollm_api`) published as a binary asset on
-ARAIL's own GitHub Releases (the BUNDLED install channel,
-`scripts/build-aerollm.sh bundle`). This makes ARAIL a redistributor of a
-compiled Object form of that work under Apache License, Version 2.0.
+QueueLLM Runtime wheel (`queuellm_api`; the pre-rename `aerollm_api` before
+ARAIL v1.2.0) published as a binary asset on ARAIL's own GitHub Releases
+(the BUNDLED install channel, `scripts/build-aerollm.sh bundle`). This makes
+ARAIL a redistributor of a compiled Object form of that work under Apache
+License, Version 2.0.
 
-  Copyright 2026 Charles Darnell and AeroLLM contributors.
-  Component: AeroLLM Runtime (`aerollm-api`)
+  Copyright 2026 Charles Darnell and QueueLLM contributors.
+  Component: QueueLLM Runtime (`queuellm-api`; `aerollm-api` before the rename)
   License: Apache License, Version 2.0
   License text and full attribution: THIRD-PARTY-LICENSES/aerollm/
+
+QueueLLM's own NOTICE (THIRD-PARTY-LICENSES/aerollm/NOTICE) credits the
+MIT-licensed reference implementations parts of its model code were
+translated from: mlx-examples and mlx-lm (Copyright (c) 2023 Apple Inc.),
+mlx-vlm (Copyright (c) 2025 Prince Canuma) and mlx-rs (the mlx-rs authors,
+MIT or Apache-2.0). Their license texts are in
+THIRD-PARTY-LICENSES/aerollm/LICENSES-THIRD-PARTY.md.
 
 See THIRD-PARTY-LICENSES/aerollm/README.md for what's shipped, which
 commit, and the modification disclosure required by Apache-2.0 §4(b).
@@ -153,5 +161,5 @@ commit, and the modification disclosure required by Apache-2.0 §4(b).
 ARAIL's own MIT license (see LICENSE) covers only the software in this
 repository. It does not extend to any model weights or bundled third-party
 software components, and it does not override or supersede the base model
-licenses or the AeroLLM Apache-2.0 license listed above.
+licenses or the QueueLLM (AeroLLM) Apache-2.0 license listed above.
 ────────────────────────────────────────────────────────────────────────────

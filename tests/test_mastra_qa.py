@@ -666,6 +666,11 @@ def test_setup_path_untouched_by_branch():
     assert git("diff", "--name-only", "origin/main", "HEAD", "--", "scripts/setup.sh", "tests/setup_ladder").stdout.strip() == ""
     d = git("diff", "-U0", "origin/main", "HEAD", "--", "pyproject.toml").stdout
     changed = [l for l in d.splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+    # A bundle re-pin (docs/releasing.md step 4) moves these three keys, and rewords their comments, on its
+    # own branch; it is not the spike. Comment-only and blank lines change nothing on the install path.
+    pin = ("aerollm_bundle_tag = ", "aerollm_bundle_sha256 = ", "aerollm_bundle_format = ")
+    changed = [l for l in changed if not l[1:].strip().startswith(pin)
+               and not l[1:].strip().startswith("#") and l[1:].strip() != ""]
     assert all(l.startswith("+") for l in changed), changed                      # additions only
     assert all(("mastra" in l or "mcp" in l or l[1:].strip().startswith("#") or l[1:].strip() == "") for l in changed), changed
 

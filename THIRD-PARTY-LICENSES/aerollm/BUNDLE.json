@@ -1,14 +1,17 @@
 {
   "schema": "arail.aerollm-bundle/v1",
-  "aerollm_version": "1.0.0",
-  "aerollm_commit": "2ae56afb3f8807c5df29daccf37ffb2413966f51",
+  "format": "wheel",
+  "aerollm_version": "1.2.0",
+  "aerollm_commit": "0ee4939caba922a754ccd230aa301de4b7a6815d",
   "aerollm_dirty": false,
-  "built_at": "2026-08-06T01:48:38Z",
+  "built_at": "2026-12-28T20:21:42Z",
   "built_by": "scripts/package-aerollm-bundle.sh",
   "platform": "macos-arm64",
   "python_abi": "abi3-cp39",
-  "sha256": "7c77aa8511d019a320374f539608ca073a4d5e019ae1e58b0102b922cb360ce7",
+  "sha256": "a1bd543d4d26d739eef1bf0b903312915b05dfc7c98b4c1e84299cc6af42e965",
+  "wheel": "queuellm_api-1.2.0-cp39-abi3-macosx_11_0_arm64.whl",
+  "wheel_sha256": "ebb4c160d0be76129adf3c3a1d60aac14984f30f06871b9ad539403e3f8898ec",
   "license": "Apache-2.0",
-  "modifications": "none — verbatim cargo --release build of the named commit",
-  "arail_release": "v1.1.0"
+  "modifications": "none \u2014 QueueLLM's own wheel, packaged unmodified",
+  "arail_release": "v1.2.0"
 }

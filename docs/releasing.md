@@ -80,8 +80,11 @@ gh release upload <next-arail-tag> dist/aerollm-bundle/*.tar.gz dist/aerollm-bun
 #        bundle under a missing key is refused with a message naming it.
 #      - THIRD-PARTY-LICENSES/aerollm/BUNDLE.json (copy from
 #        dist/aerollm-bundle/stage/MANIFEST.json, or dist/aerollm-bundle/*.tar.gz)
-#      - THIRD-PARTY-LICENSES/aerollm/NOTICE — refresh from upstream if it
-#        changed (byte-diff against ~/ProJects/qukaizen-queuellm/NOTICE).
+#      - THIRD-PARTY-LICENSES/aerollm/NOTICE and LICENSES-THIRD-PARTY.md —
+#        copy them from dist/aerollm-bundle/stage/. The producer reads both
+#        from QUEUELLM_COMMIT's git objects, not the checkout's working tree,
+#        which can sit at another commit (that is how the first v1.2.0 asset
+#        shipped a stale NOTICE). Do not copy them from the sibling checkout.
 #      - THIRD-PARTY-LICENSES/aerollm/LICENSE — DO NOT sync this from
 #        upstream. Upstream's own LICENSE file is only the Apache-2.0
 #        header boilerplate + copyright line (17 lines), not the full

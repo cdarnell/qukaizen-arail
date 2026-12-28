@@ -6,6 +6,39 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (`deep install` now installs QueueLLM 1.2.0, from the `v1.2.0` release)
+
+- **The bundled channel moved to `v1.2.0`.** `pyproject.toml` now pins
+  `aerollm_bundle_tag = "v1.2.0"`, `aerollm_bundle_format = "wheel"` and the
+  tarball's sha256 `2451df2a…01b6`. The tarball carries QueueLLM's own 1.2.0
+  wheel, byte-identical to the private index's (sha256 `ebb4c160…98ec`,
+  built from QueueLLM `0ee4939c`). On a Mac, `./arailctl deep install` now
+  installs `queuellm_api` 1.2.0 in its wheel layout, with its `mlx.metallib`
+  beside the module. Before, it installed the pre-rename 1.0.0 bare `.so`
+  from `v1.1.0`.
+- **The compliance material follows the wheel's commit.**
+  `THIRD-PARTY-LICENSES/aerollm/BUNDLE.json` is the new tarball's
+  `MANIFEST.json`. `THIRD-PARTY-LICENSES/aerollm/NOTICE` is QueueLLM's NOTICE
+  at `0ee4939c`, which credits mlx-examples/mlx-lm, mlx-vlm and mlx-rs (MIT).
+  Their licence texts are in the new
+  `THIRD-PARTY-LICENSES/aerollm/LICENSES-THIRD-PARTY.md`. The root `NOTICE`
+  names QueueLLM and points to both (the deferred A4).
+
+### Fixed (the bundle's NOTICE comes from the commit its wheel was built from)
+
+- **Before:** `scripts/package-aerollm-bundle.sh` copied `NOTICE` from the
+  QueueLLM checkout's working tree, whatever commit it was at.
+- **What failed:** the first `v1.2.0` asset (sha256 `944812f5…253f`, published
+  2026-12-24) took it from a checkout 48 commits behind the wheel's commit.
+  So it carried an older NOTICE that omitted the MIT attributions above, and
+  no copy of their licence texts. Nothing had pinned that asset; it was
+  replaced on 2026-12-28 under the same names.
+- **After:** the producer reads `NOTICE`, and `LICENSES-THIRD-PARTY.md` when
+  the commit has it, from the named commit's git objects, and ships both. It
+  refuses when the commit is missing from the checkout, when the commit has no
+  NOTICE, or when NOTICE points to a third-party file the commit lacks. The
+  compliance test compares against that commit, not the sibling's working tree.
+
 ### Changed (QueueLLM is installed in its wheel layout on every channel; kernels pinned to the module's own)
 
 - **`./arailctl deep rebuild` builds QueueLLM 1.2.0+.** It builds a
