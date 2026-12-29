@@ -497,3 +497,256 @@ loop 4 that did not in loop 1:
 
 Three loop-1 failures no longer fail: the `import_target` dict test, fixed
 in loop 1; the opencode sibling; and the perf gate, which is timing.
+
+---
+
+# Loop 5 — 2026-12-23 (on the maintainer's Mac via Remote Control)
+
+The maintainer allowed this cloud session to use `~/ProJects` on M5MB36 (an
+M5 Max, macOS 27.2.1 build 26B131, Xcode 27.3, Rust 1.95.0). Everything below
+ran there. The scratch locations were `/tmp/qllm-120` (a worktree at 1.2.0,
+`feae2a9b`), `/tmp/qar-align`, `/tmp/s1b`, and the test lab
+`~/ProJects/arail-qar-wt`, a worktree of `main` at `8a834c9f` with its own
+`.venv`. The live lab `arail-buddy-wt` was only read, never changed.
+
+1. **G1 fails.** The private index lists no version of `queuellm-api`
+   (`from versions: none`), so 1.2.0 is not uploaded.
+2. **QueueLLM's `build-wheel.sh` at 1.2.0 fails its own smoke test**:
+   `dlopen … mis-aligned LINKEDIT string pool, fileOffset=0x012D4584`. The
+   dylib itself will not load (`ctypes.CDLL`).
+3. **Diagnosis:**
+
+   | Finding | Evidence |
+   |---|---|
+   | Not stale artifacts | `CARGO_TARGET_DIR` unset; the dylib (Dec 22 22:16) came from a cold build, and the pmetal cache was written at 22:15 |
+   | The string pool is misaligned | `LC_SYMTAB stroff` 19,744,132 = 0x12D4584 (4 mod 8) |
+   | ~~Not Rust's strip~~ (wrong, see step 6) | a tiny cdylib with default strip and with strip off: both load (its count was even); re-running Xcode `strip -S` / `-x` on copies keeps it misaligned (the pad was already gone) |
+   | Both Xcode 27 linkers do it | relinked with the CLT `ld-27106.1` (`LC_BUILD_VERSION` tool ld 27106.1): same offset. The original was `ld-27200`, linker-signed |
+   | The old linker did not | the live lab's `aerollm_api.abi3.so` (Sep 24, ld **1267.0**): stroff 0x122D2E0 (aligned), loads |
+   | Same fixup format | both use `LC_DYLD_INFO_ONLY` |
+   | ~~Chained fixups fix it~~ (luck, see step 6) | `cargo rustc -p queuellm-api --features extension-module --lib -- -C link-arg=-Wl,-fixup_chains`: `LC_DYLD_CHAINED_FIXUPS`, stroff 0x12D5998 (aligned), loads |
+
+   Things that did not work and were reverted: building with
+   `DEVELOPER_DIR` set to the CLT (QueueLLM's build script requires Xcode's
+   `metal`), and a linker wrapper applied to the whole workspace (it broke
+   the proc-macro dylibs, E0463).
+4. **Generation, as an outside user:** `/tmp/s1b` is a fresh venv with the
+   relinked `.so`, `__init__.py` and `mlx.metallib` as QueueLLM's wheel lays
+   them out.
+   - `import queuellm_api`: 1.2.0, `Runtime` present; ARAIL's loader picks
+     `queuellm_api`.
+   - `HOME=$(mktemp -d) PYTHON=/tmp/s1b/bin/python
+     ARAIL_MODELS_DIR=…/arail-buddy-wt/lab/models ./arailctl deep probe`:
+     **5/5**, median 11.2 s (Qwen3-30B-A3B-Instruct-2507-4bit, 16.0 GiB,
+     ring depth 4). The verdict was recorded in the test lab only.
+5. **The first fix in QueueLLM** (superseded by step 6):
+   cdarnell/qukaizen-queuellm#401, first commit.
+   - `build.rs` emits `cargo:rustc-link-arg-cdylib=-Wl,-fixup_chains` on
+     macOS.
+   - The wheel is tagged `cp39-abi3-macosx_12_0_arm64`.
+   - Verified with the PR's exact diff on `/tmp/qllm-120` (patch sha256
+     `ab8b09a0…` on both ends). `bash scripts/build-wheel.sh` exits 0 with
+     `smoke OK: 1.2.0`, wheel sha256 `f51e3914…`. The build-script output
+     shows the flag, and the wheel's `.so` has chained fixups and is
+     aligned.
+   - The wheel's `.so` (`03fede67…`) and `mlx.metallib` (`5e40e7c5…`) are
+     byte-identical to the ones that passed 5/5 in step 4.
+   - Linux: fmt, check and clippy `-D warnings` on `queuellm-api` are
+     clean.
+6. **CI disproved step 5; the real cause is Rust's strip.**
+   - **The CI failure.** #401's `install-smoke` job, on the same Mac's
+     runner, built the merge commit with the chained-fixups flag. The
+     import still failed, at `fileOffset=0x012D59D4`.
+   - **The layout.** In every Rust build here, the string pool starts right
+     after the indirect symbol table (`stroff = indirectsymoff +
+     4·nindirectsyms`). So its alignment is the parity of that count:
+     - 1.2.0 without chained fixups: 943 entries, misaligned;
+     - with chained fixups: 940, aligned;
+     - the September binary: 930, aligned.
+   - **Plain C pads.** Plain C dylibs from the same `ld-27200`, with odd
+     counts (3 to 11), keep a 4-byte pad, so the linker pads. Xcode's
+     `strip -S` / `-x` keep that pad.
+   - **The proof.** Relinking 1.2.0 with `cargo rustc … -- -C strip=none`
+     gave 943 entries, a 4-byte pad, an aligned pool, and `dlopen OK`.
+     With `-C strip=debuginfo` (the release default): 943 entries, no pad,
+     misaligned. rustc's own post-link strip drops the pad.
+   - **What else was ruled out:**
+     - `ld -ld_classic` is gone in `ld-27200`;
+     - `rust-objcopy` copies LINKEDIT as it is;
+     - `rust-lld` can't read the Xcode 27.3 SDK's `.tbd` files ("unknown
+       architecture").
+     - On the way, lld reported that `onig_sys` objects target macOS 27.3
+       and `pmetal-mlx-sys` 14.0, so the `macosx_11_0` wheel tag likely
+       overstates what the wheel supports. That is a QueueLLM finding,
+       noted on #401.
+   - **The fix.** #401's second commit sets
+     `[profile.release.package.queuellm-api] strip = "none"` and reverts
+     the flag and the tag.
+   - **Verified on `/tmp/qllm-120`** (patch sha256 `6879ad04…` on both
+     ends, plus main's `queuellm-api/src/lib.rs`):
+     - CI's exact `cargo build --locked --release -p queuellm-api --features
+       extension-module` gives 943 entries, aligned, `dlopen OK`;
+     - `build-wheel.sh` gives `smoke OK: 1.2.0`, wheel sha256 `ec75be78…`;
+     - `pip install` into a fresh venv `/tmp/s1c`, then `import
+       queuellm_api`: 1.2.0.
+   - **`deep probe` on the final wheel (2026-12-24): 5/5.**
+     - With the lab model it refused to start twice (15.7, then 17.5 GiB
+       free, of 18.0 needed), and it was not forced.
+     - So it ran with `gpt-oss-20b-MXFP4-Q4` (10.4 GiB, MoE) from
+       `/Users/Shared/models`, by calling the module directly:
+       `env -i PATH=/usr/bin:/bin HOME=$(mktemp -d)
+       ARAIL_MODELS_DIR=/Users/Shared/models
+       AEROLLM_MODEL=gpt-oss-20b-MXFP4-Q4 /tmp/s1c/bin/python -m
+       arail.deep_probe`. `arailctl` re-reads `.env` after the
+       environment, so it ignores an `AEROLLM_MODEL` set on the command
+       line.
+     - Result: **5/5**, median 59.8 s, ring depth 2, load 0.3 s. Call 2
+       passed (66.8 s, 145 words).
+     - So the final wheel generates. The 30B lab model has not run on it
+       yet, but the same code passed with it in step 4.
+7. **ARAIL changes in this loop:** docs only:
+   - `docs/releasing.md`: a wheel built with #401;
+   - ARCHITECTURE §10.5, SPRINT.md and MAC_RUNSHEET.md.
+
+---
+
+# Loop 6 — 2026-12-24 (§3a and the §3b rehearsal, on the Mac)
+
+QueueLLM #401 was squash-merged at the maintainer's request, so `main` is now
+`0ee4939caba922a754ccd230aa301de4b7a6815d`. That commit was fetched into the
+Mac's QueueLLM checkout. The maintainer approved checking it out after seeing
+the raw diff against the checkout's `HEAD`: 439 paths, of which only
+`CLAUDE.md` is on the highlight list; no submodules, no
+`.gitattributes`/`.lfsconfig`. It was checked out, detached, in
+`/tmp/qllm-120`.
+
+1. **Wheel from `main`.** `scripts/build-wheel.sh` gave `smoke OK: 1.2.0`.
+   - Wheel `queuellm_api-1.2.0-cp39-abi3-macosx_11_0_arm64.whl`, sha256
+     `ebb4c160…98ec`.
+   - The `.so` (sha256 `a1bd543d…e965`) has 942 indirect symbols and an
+     aligned string pool.
+   - `mlx.metallib` (`5e40e7c5…`) matches the build's own pmetal output.
+   - Its own `deep probe`, in fresh venv `/tmp/s1d` with an empty `HOME` and
+     the lab's 30B model (19.5 GiB free): **5/5**, median 11.6 s.
+2. **§3a `deep rebuild`** in the test lab (`arail-qar-wt`,
+   `ARAIL_AEROLLM_REPO=/tmp/qllm-120`):
+   - It ran QueueLLM's `build-wheel.sh` and `pip`-installed the wheel:
+     `QueueLLM installed (source build 1.2.0, sha256 a1bd543d4d26…)`.
+   - `deep status`: `channel: source build — QueueLLM commit 0ee4939`, and
+     `kernels: …/queuellm_api/mlx.metallib (beside the module; ARAIL set
+     PMETAL_METALLIB_PATH)`.
+   - `HOME=$(mktemp -d) ./arailctl deep probe`: **5/5**, median 8.5 s.
+3. **§3b packaged, not published.**
+   - The wheel was copied to `/tmp/qar-align/release/` and packaged from
+     there, so the same bytes can go to the index:
+     `ARAIL_RELEASE_TAG=v1.2.0
+     QUEUELLM_WHEEL=/tmp/qar-align/release/queuellm_api-1.2.0-cp39-abi3-macosx_11_0_arm64.whl
+     QUEUELLM_COMMIT=0ee4939caba922a754ccd230aa301de4b7a6815d
+     scripts/package-aerollm-bundle.sh`.
+   - `aerollm-api-v1.2.0-macos-arm64.tar.gz`, sha256
+     `944812f5ca6fa2f46d1cb4b6cd10c2196519022c48b81c3de9d692a3a345253f`.
+   - The tarball holds the wheel, `MANIFEST.json` (`format: wheel`,
+     `wheel_sha256 ebb4c160…`, `sha256 a1bd543d…`, `aerollm_commit
+     0ee4939c…`, `dirty false`), `LICENSE` and `NOTICE`.
+4. **The bundle install path, rehearsed from the local tarball.**
+   - The command:
+     `PYTHON=/tmp/s3pre/bin/python ARAIL_AEROLLM_REPO=/nonexistent
+     AEROLLM_BUNDLE_FILE=… AEROLLM_BUNDLE_TAG=v1.2.0
+     AEROLLM_BUNDLE_SHA256=944812f5… AEROLLM_BUNDLE_FORMAT=wheel
+     ./arailctl deep install`, with an empty `HOME`.
+   - The checksum verified, and `pip` installed the wheel:
+     `installed (bundled 1.2.0, sha256 a1bd543d4d26…)`. `import
+     queuellm_api` gives 1.2.0, with `mlx.metallib` beside the module.
+   - Its probe refused for memory (14.4 of 18 GiB free). The installed
+     `.so` and `mlx.metallib` are byte-identical to step 2's, which passed
+     5/5.
+5. **Not done, publishing:** the 1.2.0 upload to the private index, and the
+   `v1.2.0` GitHub release with its two assets. Both are the maintainer's
+   steps. The pin PR waits for the release.
+
+---
+
+# Loop 7 — 2026-12-24 to 2026-12-28 (publish, a NOTICE defect, the pin)
+
+1. **QueueLLM 1.2.0 on the private index** (2026-12-24, at the maintainer's
+   "Publish both"). `twine upload --repository qukaizen` put
+   `queuellm_api-1.2.0-cp39-abi3-macosx_11_0_arm64.whl` on
+   `https://pypi.qukaizen.com/simple/queuellm-api/`, which lists it with
+   sha256 `ebb4c160…98ec`, the same file as loop 6.
+2. **ARAIL release `v1.2.0`** (2026-12-28, once the Mac reconnected). It was
+   created on `main` (`8a834c9f`) and the loop-6 bundle uploaded (sha256
+   `944812f5…253f`). A REST re-download matched the digest.
+3. **The defect, found while preparing the pin.**
+   - The bundle's `NOTICE` (566 bytes) is not QueueLLM's NOTICE at the wheel's
+     commit `0ee4939c`. It is byte-identical to the Mac checkout's `NOTICE` at
+     `a90d1133`, 48 commits behind.
+   - At `0ee4939c`, the NOTICE credits mlx-examples/mlx-lm (Apple, MIT),
+     mlx-vlm (Prince Canuma, MIT) and mlx-rs (MIT or Apache-2.0), and points to
+     `LICENSES-THIRD-PARTY.md` for their texts. The bundle had neither.
+   - The wheel itself has no licence files (only `queuellm_api/*` and
+     `dist-info/{WHEEL,METADATA,RECORD}`), so the tarball's files are the
+     outside user's only attribution.
+   - Cause: `package-aerollm-bundle.sh` ran `cp "$AEROLLM_REPO/NOTICE"`, which
+     reads the working tree. With `QUEUELLM_WHEEL` + `QUEUELLM_COMMIT`, nothing
+     tied the checkout to the commit.
+4. **Ruling:** the maintainer chose "Fix and replace asset" over pinning as is.
+5. **The fix** (`55b67133`).
+   - The producer reads `NOTICE`, and `LICENSES-THIRD-PARTY.md` when present,
+     with `git show <commit>:<file>`, and ships both.
+   - It refuses when the commit is not in the checkout, when the commit has no
+     NOTICE, or when NOTICE names a third-party file the commit lacks.
+   - Five new tests in `tests/test_queuellm_wheel_bundle.py`. The four producer
+     tests fail on the old script; the fifth (the installer accepts the extra
+     member) passes on both, as intended. 26/26 pass.
+6. **Repackaged and replaced.**
+   - The script at `55b67133` (sha256 `18a0abfb…`, extracted with `git show`
+     into `/tmp/qar-align/pkg`; nothing checked out on the Mac) was run on the
+     same wheel (`ebb4c160…`, recovered from the loop-6 stage directory after a
+     reboot cleared `/tmp`), with `QUEUELLM_COMMIT=0ee4939c…`.
+   - The new tarball (sha256 `2451df2a2daba060ef610f7d2456c5c8dca6d06c78b96b36a594317c216e01b6`)
+     holds the wheel, `MANIFEST.json`, `LICENSE`, `NOTICE` (1255 bytes) and
+     `LICENSES-THIRD-PARTY.md` (21098 bytes). Both licence files `cmp`-match
+     `0ee4939c`.
+   - Offline install with `main`'s installer, empty `HOME`: checksum verified,
+     `installed (bundled 1.2.0, sha256 a1bd543d4d26…)`, `import queuellm_api`
+     gives 1.2.0. The `.so` is byte-identical to the one that passed 5/5 in
+     loop 6, so no new probe was run.
+   - `gh release upload v1.2.0 … --clobber` replaced both assets. A REST
+     re-download gives `2451df2a…01b6` and the five members.
+7. **The pin** (this branch).
+   - `pyproject.toml`: `aerollm_bundle_tag = "v1.2.0"`,
+     `aerollm_bundle_sha256 = "2451df2a…01b6"`, `aerollm_bundle_format = "wheel"`.
+   - `THIRD-PARTY-LICENSES/aerollm/`: `BUNDLE.json` from the tarball's
+     MANIFEST; `NOTICE` and the new `LICENSES-THIRD-PARTY.md` from the tarball;
+     README rewritten for the wheel bundle. `LICENSE` unchanged.
+   - Root `NOTICE`: the QueueLLM section, with the MIT credits (A4).
+   - Tests: the frozen-surface pins moved to the new values, and the T-QAR
+     frozen-path test admits exactly these files and pin lines. The compliance
+     test compares against the bundle commit, not the sibling's working tree,
+     and checks the MIT text travels with a NOTICE that points to it.
+   - The three known base failures stay failing (`frozen_surface` ×2,
+     `test_standalone_route_self_serves_pyproject_pin`). The token-drift output
+     is identical before and after; the path list gains only the re-pinned
+     files.
+8. **Full suite vs loop 4** (same container and venv, `pytest -q
+   --continue-on-collection-errors -rfE`):
+
+   | Run | Result |
+   |---|---|
+   | Loop 4 | 267 failed, 8,606 passed, 202 skipped, 35 xfailed, 10 errors |
+   | Loop 7, before the guard fix below | 266 failed, 8,823 passed, 204 skipped, 41 xfailed, 10 errors |
+
+   Three ids failed that did not in loop 4:
+
+   | Id | Cause | Verdict |
+   |---|---|---|
+   | `test_mastra_qa.py::test_setup_path_untouched_by_branch` | The Mastra spike's guard allows only mastra-related additions or comments in `pyproject.toml` against `origin/main`. The re-pin moves three keys and rewords their comment | **amended**: it now ignores the three `aerollm_bundle_*` keys and comment-only or blank lines; everything else it checks is unchanged. Passes |
+   | `test_qa_aiml_slm_engine.py::test_sigterm_to_the_parent_does_not_orphan_the_child` | "harness child never started" | pre-existing: fails twice on plain `main` (`8a834c9f`) in a worktree in this container |
+   | `portal/test_opencode_lifecycle.py::TestRestartEnv::test_restart_picks_up_new_env` | Timing under full-suite load (its sibling did the same in loop 4) | passes alone, on the branch and on `main` |
+
+   Four loop-4 ids no longer fail. Two are the timing tests loop 4 already
+   recorded. The other two (`test_qa_deep_honest_retest` glob, `test_qa_deep_honest_setup`
+   `deep rebuild` wording) were fixed in loop 4 after its run.
+9. **Not done:** the post-publish check (`MAC_RUNSHEET.md` §3b, last box): a
+   real-download `deep install` as an outside user, then `deep probe`. It needs
+   this pin on `main`.

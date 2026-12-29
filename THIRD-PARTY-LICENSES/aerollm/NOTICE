@@ -1,9 +1,32 @@
-AeroLLM Runtime
-Copyright 2026 Charles Darnell and AeroLLM contributors.
+QueueLLM Runtime
+Copyright 2026 Charles Darnell and QueueLLM contributors.
 
 This product is licensed under the Apache License, Version 2.0.
 See the LICENSE file for the full license text.
 
-This is a from-scratch codebase. No third-party source code is vendored.
-Runtime dependencies are declared in Cargo.toml and pyproject.toml
-(where applicable) and retain their respective licenses.
+No third-party source files are vendored in this repository. Parts of
+the model code are Rust translations of, or follow the code structure
+of, the third-party reference implementations below. The modules
+concerned name their reference in header or inline comments.
+
+  * mlx-examples and mlx-lm (https://github.com/ml-explore/mlx-lm)
+    Copyright (c) 2023 Apple Inc.
+    MIT License.
+    Reference for the architecture modules in
+    crates/queuellm-backend-mlx-native/src/.
+
+  * mlx-vlm (https://github.com/Blaizzy/mlx-vlm)
+    Copyright (c) 2025 Prince Canuma
+    MIT License.
+    Reference for crates/queuellm-backend-mlx-native-vision/ and for
+    the Qwen3-VL position-embedding module
+    crates/queuellm-backend-mlx-native/src/mrope.rs.
+
+  * mlx-rs (https://github.com/oxideai/mlx-rs)
+    The mlx-rs authors.
+    MIT License or Apache License, Version 2.0, at your option.
+    The code structure of
+    crates/queuellm-backend-mlx-native/src/qwen2.rs follows its
+    Mistral example.
+
+The license texts for these attributions are in LICENSES-THIRD-PARTY.md.

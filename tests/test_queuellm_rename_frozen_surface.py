@@ -124,21 +124,30 @@ def test_bundle_pin_constants_in_build_script_are_untouched():
     assert 'AEROLLM_PIP_SPEC="${AEROLLM_PIP_SPEC:-aerollm-api}"' not in text
 
 
-def test_pyproject_bundle_pin_is_untouched():
+def test_pyproject_bundle_pin_is_the_v1_2_0_wheel_bundle():
+    """Re-pinned by sprints/2026-12-17-queuellm-api-rename (ruling R2-a): the v1.2.0 bundle, whose tarball
+    carries QueueLLM's 1.2.0 wheel. Its sha256 is the asset as re-published on 2026-12-28 with the NOTICE
+    and LICENSES-THIRD-PARTY.md of the wheel's own commit (BUILD_LOG.md, loop 7)."""
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'aerollm_bundle_tag = "v1.1.0"' in text
+    assert 'aerollm_bundle_tag = "v1.2.0"' in text
     assert ('aerollm_bundle_sha256 = '
-            '"57f30364738580d4a7808f9165ddfdf692eb52afaa435e491b4eda39afb63e93"') in text
+            '"2451df2a2daba060ef610f7d2456c5c8dca6d06c78b96b36a594317c216e01b6"') in text
+    assert 'aerollm_bundle_format = "wheel"' in text
 
 
 def test_bundled_notice_and_bundle_manifest_are_byte_identical():
-    """Rebranding the NOTICE belongs to the bundle re-pin sprint (A4)."""
+    """Pinned bytes. The NOTICE rebrand (A4) and the BUNDLE.json refresh landed with the v1.2.0 re-pin;
+    THIRD-PARTY-LICENSES/aerollm/{NOTICE,LICENSES-THIRD-PARTY.md} are QueueLLM's at commit 0ee4939c."""
     def sha(p: str) -> str:
         return hashlib.sha256((ROOT / p).read_bytes()).hexdigest()
     assert sha("NOTICE") == (
-        "8cc646636af545841abe680820222b82792fe718e978e31d97418febc7e7dfe9")
+        "2a88a55e047d22169348369c2448ca8fa30d7bc0f6f1956e81c39a0f680bbe29")
     assert sha("THIRD-PARTY-LICENSES/aerollm/BUNDLE.json") == (
-        "3f3e85a73dce7a230ecad76eddd6c3bc9597f0f9a50de00aabcbd7cf1a574880")
+        "caff2a4060750ff2bf191b6ebff8e7fa4fbec1f9cede683b569efdb57eb62fe4")
+    assert sha("THIRD-PARTY-LICENSES/aerollm/NOTICE") == (
+        "0912074edde7d5de3d8c801cf16cfe2067cdb75c3c142d7280aa58334269fee1")
+    assert sha("THIRD-PARTY-LICENSES/aerollm/LICENSES-THIRD-PARTY.md") == (
+        "cf29e8227dd6c04cf4e47ec3aa2dcb57dceec9c241736573deb1f51251dbd7d4")
 
 
 # ── T-QAR: sprints/2026-12-17-queuellm-api-rename, checked against its own base ──
@@ -177,11 +186,19 @@ def test_qar_removes_only_module_and_dist_names_within_the_allowance():
 
 @needs_qar_base
 def test_qar_frozen_paths_change_only_the_pin_and_the_changelog():
+    """The pin (ruling R2-a) moves pyproject's bundle keys and refreshes the compliance material;
+    nothing else under a frozen path changes."""
     frozen = ["NOTICE", "THIRD-PARTY-LICENSES", "licenses", "lab/worlds",
               "pyproject.toml", "uv.lock", "CHANGELOG.md", "models/graduated",
               "eval", "research/aerollm", "docs/archive"]
     names = (_git("diff", "--name-only", QAR_BASE, "--", *frozen) or "").split()
-    assert set(names) <= {"pyproject.toml", "CHANGELOG.md"}, names
+    assert set(names) <= {"pyproject.toml", "CHANGELOG.md", "NOTICE",
+                          "THIRD-PARTY-LICENSES/aerollm/BUNDLE.json",
+                          "THIRD-PARTY-LICENSES/aerollm/NOTICE",
+                          "THIRD-PARTY-LICENSES/aerollm/README.md",
+                          "THIRD-PARTY-LICENSES/aerollm/LICENSES-THIRD-PARTY.md"}, names
+    assert (_git("diff", "--name-only", QAR_BASE, "--", "THIRD-PARTY-LICENSES/aerollm/LICENSE") or "") == "", \
+        "LICENSE is ARAIL's full Apache-2.0 text and does not change with a re-pin"
     log = _git("diff", "-U0", QAR_BASE, "--", "CHANGELOG.md") or ""
     removed = [ln for ln in log.splitlines() if ln.startswith("-") and not ln.startswith("---")]
     assert not removed, "CHANGELOG.md: this sprint only adds an entry"
@@ -189,7 +206,12 @@ def test_qar_frozen_paths_change_only_the_pin_and_the_changelog():
     changed = [ln[1:].strip() for ln in pp.splitlines()
                if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
     code = [ln for ln in changed if ln and not ln.startswith("#")]
-    assert code == ['queuellm      = "queuellm-api>=1.2,<2.0"'], code
+    assert code == ['queuellm      = "queuellm-api>=1.2,<2.0"',
+                    'aerollm_bundle_tag = "v1.1.0"',
+                    'aerollm_bundle_tag = "v1.2.0"',
+                    'aerollm_bundle_sha256 = "57f30364738580d4a7808f9165ddfdf692eb52afaa435e491b4eda39afb63e93"',
+                    'aerollm_bundle_sha256 = "2451df2a2daba060ef610f7d2456c5c8dca6d06c78b96b36a594317c216e01b6"',
+                    'aerollm_bundle_format = "wheel"'], code
 
 
 def test_r4_machine_data_names_stay_frozen():

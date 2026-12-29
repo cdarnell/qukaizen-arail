@@ -278,12 +278,12 @@ queuellm      = "queuellm-api>=1.2,<2.0"
 aerollm       = "aerollm-api>=1.0,<2.0"
 aerollm_index = "https://pypi.qukaizen.com/simple/"
 # BUNDLED — no sibling repo, no index credentials required. A checksummed
-# aerollm_api.abi3.so is fetched from an ARAIL GitHub Release asset
-# (`./arailctl deep install`, scripts/build-aerollm.sh bundle). The tag
-# below names which ARAIL release carries the bundle asset; keep it in
-# lockstep with THIRD-PARTY-LICENSES/aerollm/BUNDLE.json (see
+# tarball carrying QueueLLM's own queuellm_api wheel is fetched from an ARAIL
+# GitHub Release asset (`./arailctl deep install`, scripts/build-aerollm.sh
+# bundle). The tag below names which ARAIL release carries the bundle asset;
+# keep it in lockstep with THIRD-PARTY-LICENSES/aerollm/BUNDLE.json (see
 # docs/releasing.md — a drift test enforces this).
-aerollm_bundle_tag = "v1.1.0"
+aerollm_bundle_tag = "v1.2.0"
 # sha256 of the BUNDLE TARBALL (not the .so — that digest lives in
 # THIRD-PARTY-LICENSES/aerollm/BUNDLE.json's `sha256` field and is verified
 # separately, against the in-tarball MANIFEST.json, after extraction). This
@@ -291,7 +291,11 @@ aerollm_bundle_tag = "v1.1.0"
 # as AEROLLM_BUNDLE_SHA256 — forwarded by setup.sh exactly like
 # aerollm_bundle_tag. Bump alongside aerollm_bundle_tag (docs/releasing.md
 # step 4) whenever the bundle is refreshed.
-aerollm_bundle_sha256 = "57f30364738580d4a7808f9165ddfdf692eb52afaa435e491b4eda39afb63e93"
+aerollm_bundle_sha256 = "2451df2a2daba060ef610f7d2456c5c8dca6d06c78b96b36a594317c216e01b6"
+# What the tarball holds: "wheel" (QueueLLM's own wheel, from v1.2.0) or "so"
+# (the bare aerollm_api.abi3.so of v1.1.0, which an absent key also means).
+# The installer picks its guards from this before the download.
+aerollm_bundle_format = "wheel"
 # AirLLM stays declared for opt-in power-user installs (not pulled by default).
 airllm  = "airllm>=2.0"
 

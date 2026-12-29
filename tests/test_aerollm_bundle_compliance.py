@@ -12,6 +12,9 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import subprocess
+
+import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TPL_DIR = REPO / "THIRD-PARTY-LICENSES" / "aerollm"
@@ -47,14 +50,37 @@ def test_bundle_json_matches_pinned_tag():
     assert re.fullmatch(r"[0-9a-f]{40}", bundle["aerollm_commit"])
 
 
-def test_notice_byte_identical_to_sibling_when_available():
-    # This assertion only has teeth on a maintainer machine with the
-    # sibling repo checked out; on CI/forks without it, skip rather than
-    # fail (the compliance material is committed and doesn't need the
-    # sibling to exist to be correct).
-    if not (AEROLLM_SIBLING / "NOTICE").exists():
-        return
-    assert (TPL_DIR / "NOTICE").read_bytes() == (AEROLLM_SIBLING / "NOTICE").read_bytes()
+def _sibling_file_at_bundle_commit(name: str) -> "bytes | None":
+    """*name* as QueueLLM has it at BUNDLE.json's aerollm_commit, or None without that sibling commit."""
+    commit = json.loads((TPL_DIR / "BUNDLE.json").read_text())["aerollm_commit"]
+    if not (AEROLLM_SIBLING / ".git").exists():
+        return None
+    r = subprocess.run(["git", "-C", str(AEROLLM_SIBLING), "show", f"{commit}:{name}"], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def test_notice_byte_identical_to_sibling_at_the_bundle_commit_when_available():
+    # This assertion only has teeth on a maintainer machine with the sibling
+    # repo and the bundle's commit; on CI/forks without them it skips. It
+    # compares against that commit, not the sibling's working tree: the
+    # working tree can sit at another commit, which is how the first v1.2.0
+    # bundle shipped a stale NOTICE (rename sprint BUILD_LOG.md, loop 7).
+    for name in ("NOTICE", "LICENSES-THIRD-PARTY.md"):
+        upstream = _sibling_file_at_bundle_commit(name)
+        if upstream is None:
+            pytest.skip("no sibling QueueLLM checkout with the bundle's commit")
+        assert (TPL_DIR / name).read_bytes() == upstream, name
+
+
+def test_third_party_licence_texts_travel_with_a_notice_that_points_to_them():
+    notice = (TPL_DIR / "NOTICE").read_text()
+    if "LICENSES-THIRD-PARTY.md" in notice:
+        third = TPL_DIR / "LICENSES-THIRD-PARTY.md"
+        assert third.exists() and third.stat().st_size > 0
+        text = third.read_text()
+        assert "Permission is hereby granted, free of charge" in text, "the MIT licence text itself"
+        for work in ("mlx-lm", "mlx-vlm", "mlx-rs"):
+            assert work in text and work in notice, work
 
 
 def test_license_is_full_apache2_text_not_upstream_stub():

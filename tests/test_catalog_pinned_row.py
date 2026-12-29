@@ -86,4 +86,4 @@ def test_opt_in_base_and_licence_are_disclosed_outside_the_frozen_notice():
     assert "Apache-2.0" in doc and "does not\n  redistribute" in doc
     notice = (root / "NOTICE").read_bytes()
     import hashlib
-    assert hashlib.sha256(notice).hexdigest().startswith("8cc64663")
+    assert hashlib.sha256(notice).hexdigest().startswith("2a88a55e")

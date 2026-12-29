@@ -40,7 +40,10 @@ ARAIL_RELEASE_TAG=<next-arail-tag> bash scripts/package-aerollm-bundle.sh
 #    naming the QueueLLM commit it was built from:
 ARAIL_RELEASE_TAG=<next-arail-tag> QUEUELLM_WHEEL=/path/to/queuellm_api-<ver>-cp39-abi3-macosx_11_0_arm64.whl \
     QUEUELLM_COMMIT=<40-char commit> bash scripts/package-aerollm-bundle.sh
-#    Either way the producer refuses a wheel without mlx.metallib.
+#    Either way the producer refuses a wheel without mlx.metallib. The wheel
+#    must come from a QueueLLM commit that builds the extension unstripped
+#    (cdarnell/qukaizen-queuellm#401): on macOS 27.2, an earlier 1.2.0
+#    build does not load ("mis-aligned LINKEDIT string pool").
 
 # 3. Upload the produced tarball + sidecar to the ARAIL release, UNDER THE
 #    SAME NAME the producer wrote them — do not rename.
@@ -77,8 +80,11 @@ gh release upload <next-arail-tag> dist/aerollm-bundle/*.tar.gz dist/aerollm-bun
 #        bundle under a missing key is refused with a message naming it.
 #      - THIRD-PARTY-LICENSES/aerollm/BUNDLE.json (copy from
 #        dist/aerollm-bundle/stage/MANIFEST.json, or dist/aerollm-bundle/*.tar.gz)
-#      - THIRD-PARTY-LICENSES/aerollm/NOTICE — refresh from upstream if it
-#        changed (byte-diff against ~/ProJects/qukaizen-queuellm/NOTICE).
+#      - THIRD-PARTY-LICENSES/aerollm/NOTICE and LICENSES-THIRD-PARTY.md —
+#        copy them from dist/aerollm-bundle/stage/. The producer reads both
+#        from QUEUELLM_COMMIT's git objects, not the checkout's working tree,
+#        which can sit at another commit (that is how the first v1.2.0 asset
+#        shipped a stale NOTICE). Do not copy them from the sibling checkout.
 #      - THIRD-PARTY-LICENSES/aerollm/LICENSE — DO NOT sync this from
 #        upstream. Upstream's own LICENSE file is only the Apache-2.0
 #        header boilerplate + copyright line (17 lines), not the full
