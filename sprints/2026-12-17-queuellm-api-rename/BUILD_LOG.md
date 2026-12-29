@@ -747,6 +747,27 @@ the raw diff against the checkout's `HEAD`: 439 paths, of which only
    Four loop-4 ids no longer fail. Two are the timing tests loop 4 already
    recorded. The other two (`test_qa_deep_honest_retest` glob, `test_qa_deep_honest_setup`
    `deep rebuild` wording) were fixed in loop 4 after its run.
-9. **Not done:** the post-publish check (`MAC_RUNSHEET.md` §3b, last box): a
-   real-download `deep install` as an outside user, then `deep probe`. It needs
-   this pin on `main`.
+9. **Merged** as #220 (`57fdbe32`, 2026-12-29), after one CI fix: the Buddy
+   floor job lacked `fastapi`, which `tests/conftest.py` imports since
+   `852e72ae`. It was red on `main` too (`45d88e09`).
+10. **Post-publish check** (`MAC_RUNSHEET.md` §3b, last box), on the Mac:
+    - **Setup:** `main` at `57fdbe32` was extracted with `git archive` into a
+      fresh folder, and a Python 3.12 venv was made. `HOME` was empty, and
+      `ARAIL_AEROLLM_REPO=/nonexistent`.
+    - **`deep install`: passed.** It downloaded the `v1.2.0` asset from GitHub,
+      checksum `2451df2a…` verified, and installed bundled 1.2.0 with the `.so`
+      at `a1bd543d…`. `import queuellm_api` gives 1.2.0 from the venv's
+      site-packages.
+    - **Python 3.15 fails.** A venv on the Mac's default `python3` (3.15) can't
+      install arail itself (`pip` `ResolutionImpossible`). The deep install
+      still succeeds on it. That's a separate issue about Python version
+      support, not this sprint's.
+    - **`deep probe`: not run.**
+      - With no `AEROLLM_MODEL`, it stops on "model dir missing", as an outside
+        user without weights should.
+      - Pointed at the lab's `Qwen3-30B-A3B-Instruct-2507-4bit`, it refuses
+        with 15.3 GiB available against 18.0 GiB needed, because the lab was
+        running. It was not forced, and the lab was not stopped.
+      - The same `.so` passed 5/5 in loop 6.
+      - **Left for the maintainer:** with the lab stopped, run the probe from
+        that folder with that model.
