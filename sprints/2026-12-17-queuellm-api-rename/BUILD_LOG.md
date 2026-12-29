@@ -769,5 +769,20 @@ the raw diff against the checkout's `HEAD`: 439 paths, of which only
         with 15.3 GiB available against 18.0 GiB needed, because the lab was
         running. It was not forced, and the lab was not stopped.
       - The same `.so` passed 5/5 in loop 6.
-      - **Left for the maintainer:** with the lab stopped, run the probe from
-        that folder with that model.
+      - **Run on 2026-12-29 with the lab stopped: 5/5 passed, median 10.3 s**
+        (calls 10.3 / 28.5 / 9.8 / 35.0 / 8.0 s), with the outside-user venv
+        and that model.
+        - **Why `--force`:** even with the lab stopped, the probe counted 15.4
+          GiB available against its 18.0 GiB bar. Its figure leaves out file
+          cache that macOS reclaims on demand: `memory_pressure` reported 83%
+          free, and no process was over 1.4 GiB. The bar exists to stop a
+          second copy pushing the Mac into swap, and no other copy was loaded.
+          So it was run with `--force`, which then reported 16.2 GiB available.
+        - Swap stayed at 3,052 MB before and after.
+        - **Follow-up, not in this sprint:** the probe's memory bar undercounts
+          reclaimable memory on macOS, so it refuses on an idle Mac.
+
+**Sprint closed 2026-12-29.** Every channel installs QueueLLM's
+`queuellm_api` wheel; `deep install` pins ARAIL `v1.2.0` (QueueLLM 1.2.0,
+built from `0ee4939c`), and an outside user's real download installs it and
+passes the probe.

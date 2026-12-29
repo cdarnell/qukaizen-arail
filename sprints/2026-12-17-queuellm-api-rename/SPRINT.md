@@ -4,7 +4,7 @@
 **Started:** 2026-12-17
 **Product:** arail
 **Branch:** qukaizen/upbeat-clarke-k1z975 (cut from origin/main 02fc621)
-**Status:** Loops 1–4 merged (#217, #218, #219). Loops 5–7 (2026-12-23 to 2026-12-28): QueueLLM's macOS 27.2 load fix merged (cdarnell/qukaizen-queuellm#401); QueueLLM 1.2.0 is on the private index; ARAIL release `v1.2.0` is published, its bundle replaced once to carry the NOTICE and MIT licence texts of the wheel's own commit; the pin merged as #220 (`57fdbe32`, 2026-12-29). The outside-user `deep install` passed. **Next:** the `deep probe`, which needs about 18 GiB free (stop the lab first), then close the sprint.
+**Status:** Loops 1–4 merged (#217, #218, #219). Loops 5–7 (2026-12-23 to 2026-12-28): QueueLLM's macOS 27.2 load fix merged (cdarnell/qukaizen-queuellm#401); QueueLLM 1.2.0 is on the private index; ARAIL release `v1.2.0` is published, its bundle replaced once to carry the NOTICE and MIT licence texts of the wheel's own commit; the pin merged as #220 (`57fdbe32`, 2026-12-29). The outside-user `deep install` and `deep probe` (5/5, median 10.3 s) passed. **Closed 2026-12-29.** Follow-ups outside the sprint: arail on Python 3.15 (`pip` `ResolutionImpossible`), the probe's memory bar undercounting reclaimable memory on macOS, and QueueLLM's wheel shipping no LICENSE/NOTICE.
 
 ## Task
 
